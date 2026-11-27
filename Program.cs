@@ -18,21 +18,43 @@ var app = builder.Build();
 var cfg = app.Configuration;
 App.ConnStr = cfg.GetConnectionString("Default") ?? "";
 if (string.IsNullOrWhiteSpace(App.ConnStr))
-    throw new Exception("ConnectionStrings:Default فاضي. ارفع appsettings.Production.json على الاستضافة (شوف README).");
+{
+    // الإعدادات من web.config: DB_SERVER / DB_NAME / DB_USER / DB_PASSWORD
+    var pw = cfg["DB_PASSWORD"] ?? "";
+    if (pw == "" || pw.StartsWith("PUT-"))
+        App.SetupError = "باسورد الداتا بيز مش متحط. افتح web.config على الاستضافة وحطه مكان PUT-DB-PASSWORD.";
+    else App.ConnStr = new SqlConnectionStringBuilder
+    {
+        DataSource = cfg["DB_SERVER"] ?? "", InitialCatalog = cfg["DB_NAME"] ?? "", UserID = cfg["DB_USER"] ?? "",
+        Password = pw, Encrypt = true, TrustServerCertificate = true,
+    }.ConnectionString;
+}
 App.ApiKey = cfg["Anthropic:ApiKey"] ?? "";
+if (string.IsNullOrWhiteSpace(App.ApiKey) || App.ApiKey.StartsWith("PUT-")) App.ApiKey = cfg["ANTHROPIC_API_KEY"] ?? "";
+if (App.ApiKey.StartsWith("PUT-")) App.ApiKey = "";
 App.Model = cfg["Anthropic:Model"] ?? "claude-sonnet-5-5";
 App.Daily = int.TryParse(cfg["DailyAnalyses"], out var dl) ? dl : 40;
 App.AllowSignup = cfg["AllowSignup"] != "false";
 App.Mock = cfg["MockAi"] == "true";
 App.ImagesDir = Path.Combine(app.Environment.ContentRootPath, cfg["ImagesDir"] ?? Path.Combine("App_Data", "images"));
 Directory.CreateDirectory(App.ImagesDir);
-await Db.EnsureSchema();
+await App.TrySetup();
 
 // ---------- أخطاء وهيدرز ----------
 app.Use(async (ctx, next) =>
 {
     ctx.Response.Headers["X-Content-Type-Options"] = "nosniff";
     ctx.Response.Headers["Referrer-Policy"] = "no-referrer";
+    if (!App.Ready && !await App.TrySetup())
+    {
+        // الموقع مش جاهز: اعرض السبب بدل ما يقع
+        app.Logger.LogError("Setup: {err}", App.SetupError);
+        if (ctx.Request.Path.StartsWithSegments("/api")) { await Results.Json(new { error = App.SetupError }, statusCode: 503).ExecuteAsync(ctx); return; }
+        ctx.Response.StatusCode = 503; ctx.Response.ContentType = "text/html; charset=utf-8";
+        await ctx.Response.WriteAsync("<!doctype html><html dir=rtl><meta charset=utf-8><meta name=viewport content='width=device-width'><body style='font-family:sans-serif;padding:24px;background:#f1d3a2'><h2>دولابي لسه مش جاهز</h2><p>" +
+            System.Net.WebUtility.HtmlEncode(App.SetupError ?? "") + "</p></body></html>");
+        return;
+    }
     try { await next(); }
     catch (ApiError e) { if (!ctx.Response.HasStarted) await Results.Json(new { error = e.Message }, statusCode: e.Status).ExecuteAsync(ctx); }
     catch (BadHttpRequestException e) { if (!ctx.Response.HasStarted) await Results.Json(new { error = e.StatusCode == 413 ? "الملف كبير قوي." : "بيانات غلط." }, statusCode: e.StatusCode).ExecuteAsync(ctx); }
@@ -274,6 +296,30 @@ class ApiError : Exception { public int Status { get; } public ApiError(int s, s
 static class App
 {
     public static string ConnStr = "", ApiKey = "", Model = "", ImagesDir = "";
+    public static string? SetupError;
+    public static volatile bool Ready;
+    static readonly SemaphoreSlim setupLock = new(1, 1);
+    static DateTime lastTry = DateTime.MinValue;
+
+    // بيعمل الجداول أول مرة؛ لو الداتا بيز مش متاحة بيعيد المحاولة كل 10 ثواني بدل ما الموقع يقع
+    public static async Task<bool> TrySetup()
+    {
+        if (Ready) return true;
+        if (ConnStr == "") return false;
+        await setupLock.WaitAsync();
+        try
+        {
+            if (Ready) return true;
+            if (DateTime.UtcNow - lastTry < TimeSpan.FromSeconds(10)) return false;
+            lastTry = DateTime.UtcNow;
+            await Db.EnsureSchema();
+            Ready = true; SetupError = null;
+            return true;
+        }
+        catch (SqlException e) when (e.Number == 18456) { SetupError = "الداتا بيز رفضت الدخول: اتأكد من DB_USER و DB_PASSWORD في web.config."; return false; }
+        catch (Exception e) { SetupError = "مش قادر أوصل للداتا بيز: " + e.Message; return false; }
+        finally { setupLock.Release(); }
+    }
     public static int Daily = 40;
     public static bool AllowSignup = true, Mock;
     public const int MaxImg = 15 * 1024 * 1024;
