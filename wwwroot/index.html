@@ -4,28 +4,30 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>دولابي الذكي</title>
-<meta name="theme-color" content="#1f3a68">
+<meta name="theme-color" content="#141414">
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="icon" href="/icon-192.png">
 <link rel="apple-touch-icon" href="/icon-192.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;800&display=swap" rel="stylesheet">
 <style>
-/* VOICE: friendly shop-window, short Egyptian Arabic lines
-   IDEA: the store's poster backdrop: today's outfit stands on a sand wall
-   PICTURE: the outfit stacked top-to-shoes, large; in review, the photo with its boxes
-   COLOUR and TYPE: sand ground, near-black ink, navy accent, camel support; Cairo
+/* VOICE: calm, confident menswear boutique; short Egyptian Arabic lines
+   IDEA: a clean fitting-room: white walls, black hangers, one warm accent
+   PICTURE: today's outfit stacked top-to-shoes on a soft spotlight
+   COLOUR and TYPE: warm white, near-black ink and buttons, terracotta accent; Cairo
    LAYOUT: tabs, then one working view; single column under 760px */
 :root{color-scheme:light dark;
---bg:light-dark(#f1d3a2,#1a1510);--panel:light-dark(#f8e6c8,#251e17);--ink:light-dark(#1b1712,#f3e6d2);
---muted:light-dark(#6b5a44,#bba98f);--line:light-dark(#d9b67f,#3d3226);--navy:light-dark(#1f3a68,#8fb0e8);
---on-navy:light-dark(#fff,#0f1a2e);--danger:light-dark(#a1281d,#ff8a7a);--ok:light-dark(#1f6b3f,#7fd6a0)}
+--bg:light-dark(#f7f6f3,#0f0f11);--panel:light-dark(#ffffff,#1a1a1d);--soft:light-dark(#f0eeea,#232327);
+--ink:light-dark(#151515,#f3f2ef);--muted:light-dark(#6e6a66,#a19d98);--line:light-dark(#e6e2dc,#2d2d32);
+--navy:light-dark(#151515,#f3f2ef);--on-navy:light-dark(#ffffff,#151515);--accent:light-dark(#c8553d,#ff8a6b);
+--danger:light-dark(#b42318,#ff8a7a);--ok:light-dark(#1d7a4f,#6fd6a0);
+--shadow:0 1px 2px rgb(0 0 0/.04),0 8px 24px rgb(0 0 0/.06)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
 [hidden]{display:none!important}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 Cairo,"Segoe UI",Tahoma,sans-serif;overflow-x:clip}
 .band{padding:clamp(20px,3.5vw,48px) max(5vw,16px);max-width:1240px;margin:auto}
-h1{font-size:clamp(32px,5vw,48px);line-height:1.05;margin:0;font-weight:800;text-wrap:balance}
+h1{font-size:clamp(30px,5vw,46px);letter-spacing:-.01em;line-height:1.05;margin:0;font-weight:800;text-wrap:balance}
 h2{font-size:22px;margin:0 0 12px;font-weight:800}
 .sub{color:var(--muted);margin:6px 0 0}
 nav{display:flex;gap:8px;flex-wrap:wrap;margin-top:20px}
@@ -33,7 +35,9 @@ button{font:inherit;font-weight:600;min-height:44px;padding:8px 18px;border-radi
 button.primary{background:var(--navy);border-color:var(--navy);color:var(--on-navy)}
 button.sm{min-height:38px;padding:4px 12px;font-size:14px}
 button.danger{border-color:var(--danger);color:var(--danger)}
-nav button[aria-selected=true],button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+nav button[aria-selected=true],button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+nav button{border-color:var(--line)}
+a{color:var(--accent)}
 button.have[aria-pressed=true]{background:var(--ok);border-color:var(--ok);color:var(--bg)}
 button:focus-visible,input:focus-visible,select:focus-visible,label.drop:focus-within{outline:3px solid var(--navy);outline-offset:2px}
 button:disabled{opacity:.45;cursor:default}
@@ -42,10 +46,10 @@ input,select{font:inherit;font-size:16px;min-height:44px;padding:6px 12px;border
 .view{display:none}.view.on{display:block}
 .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 .today{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.3fr);gap:clamp(20px,4vw,56px);align-items:start}
-.panel{display:grid;gap:14px;background:var(--panel);border-radius:18px;padding:20px}
+.panel{display:grid;gap:14px;background:var(--panel);border-radius:20px;padding:22px;box-shadow:var(--shadow)}
 .panel label{display:grid;gap:4px;font-weight:600}
 .why{font-size:15px;color:var(--muted);margin:0}
-.stage{min-height:460px;border-radius:22px;background:radial-gradient(120% 80% at 50% 10%,light-dark(#f8e2bb,#2b2219),transparent 70%);display:flex;align-items:center;justify-content:center;padding:18px}
+.stage{min-height:460px;border-radius:22px;background:radial-gradient(90% 70% at 50% 15%,light-dark(#ffffff,#202024),transparent 75%),var(--soft);display:flex;align-items:center;justify-content:center;padding:18px}
 .look{display:grid;gap:6px;justify-items:center;width:min(360px,100%)}
 .look figure{margin:0;width:100%;display:grid;grid-template-columns:minmax(0,1fr) 96px;align-items:center;gap:10px}
 .look img{width:100%;max-height:210px;object-fit:contain;border-radius:12px;filter:drop-shadow(0 10px 12px rgb(0 0 0/.22))}
@@ -55,7 +59,7 @@ input,select{font:inherit;font-size:16px;min-height:44px;padding:6px 12px;border
 .empty{text-align:center;color:var(--muted);max-width:360px;margin:auto}
 .empty b{display:block;color:var(--ink);font-size:20px;margin-bottom:6px}
 .split{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:24px;align-items:start}
-label.drop{display:grid;place-items:center;text-align:center;min-height:200px;border:2px dashed var(--line);border-radius:18px;padding:20px;cursor:pointer;background:var(--panel)}
+label.drop{display:grid;place-items:center;text-align:center;min-height:200px;border:2px dashed var(--line);border-radius:20px;padding:20px;cursor:pointer;background:var(--panel)}
 label.drop input{position:absolute;opacity:0;width:1px;height:1px}
 .thumbs{display:flex;gap:8px;overflow-x:auto;padding:8px 0}
 .thumbs button{padding:0;min-height:0;border-radius:10px;border-width:3px;flex:none;width:64px;height:64px;overflow:hidden;position:relative}
@@ -70,29 +74,47 @@ label.drop input{position:absolute;opacity:0;width:1px;height:1px}
 .box .x{pointer-events:auto;position:absolute;top:-14px;inset-inline-end:-14px;width:30px;height:30px;min-height:0;padding:0;border-radius:50%;border:0;background:var(--danger);color:#fff;font-size:15px;line-height:30px}
 .box.skip{opacity:.35;border-style:dashed}.box.sel{border-width:4px}
 .pieces{display:grid;gap:8px;margin:0;padding:0;list-style:none}
-.pieces li{display:grid;grid-template-columns:72px minmax(0,1fr);gap:6px 12px;background:var(--panel);border-radius:14px;padding:10px;border-inline-start:6px solid var(--c)}
-.pieces li>img{width:72px;height:72px;object-fit:contain;border-radius:8px;background:light-dark(#fff8ec,#1d1712)}
+.pieces li{display:grid;grid-template-columns:72px minmax(0,1fr);gap:6px 12px;background:var(--panel);border-radius:16px;padding:10px;box-shadow:var(--shadow);border-inline-start:6px solid var(--c)}
+.pieces li>img{width:72px;height:72px;object-fit:contain;border-radius:8px;background:var(--soft)}
 .pieces .acts{grid-column:1/-1;display:flex;gap:6px;flex-wrap:wrap}
 .pieces small,.muted{color:var(--muted);font-size:14px}
 .dup{display:flex;gap:6px;align-items:center;font-size:13px;color:var(--danger)}
-.dup img{width:34px;height:34px;object-fit:contain;border-radius:6px;background:light-dark(#fff8ec,#1d1712)}
+.dup img{width:34px;height:34px;object-fit:contain;border-radius:6px;background:var(--soft)}
 .chips{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:16px}
 .chips button{min-height:40px;padding:4px 14px}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:14px}
-.card{background:var(--panel);border-radius:16px;padding:10px;display:grid;gap:6px;align-content:start}
-.card img{width:100%;aspect-ratio:1;object-fit:contain;border-radius:10px;background:light-dark(#fff8ec,#1d1712)}
+.card{background:var(--panel);border-radius:18px;padding:10px;box-shadow:var(--shadow);display:grid;gap:6px;align-content:start}
+.card img{width:100%;aspect-ratio:1;object-fit:contain;border-radius:10px;background:var(--soft)}
 .card .meta{font-size:14px}.card .meta small{display:block;color:var(--muted)}
-.add{display:flex;gap:10px;flex-wrap:wrap;align-items:end;background:var(--panel);border-radius:16px;padding:14px;margin-bottom:18px}
+.add{display:flex;gap:10px;flex-wrap:wrap;align-items:end;background:var(--panel);border-radius:18px;padding:14px;margin-bottom:18px;box-shadow:var(--shadow)}
 .add label{display:grid;gap:4px;font-weight:600;font-size:14px}
 .buy{display:grid;gap:10px;margin:0 0 28px;padding:0;list-style:none}
-.buy li{display:grid;grid-template-columns:56px minmax(0,1fr) auto;gap:12px;align-items:center;background:var(--panel);border-radius:16px;padding:12px}
+.buy li{display:grid;grid-template-columns:56px minmax(0,1fr) auto;gap:12px;align-items:center;background:var(--panel);border-radius:18px;padding:12px;box-shadow:var(--shadow)}
 .swatch{width:56px;height:56px;border-radius:14px;border:1px solid rgb(0 0 0/.2);display:grid;place-items:center;font-size:12px;font-weight:600}
-.buy b{font-size:18px}.buy .n{font-size:28px;font-weight:800;color:var(--navy);text-align:center;line-height:1}.buy .n small{display:block;font-size:12px;font-weight:600;color:var(--muted)}
+.buy b{font-size:18px}.buy .n{font-size:28px;font-weight:800;color:var(--accent);text-align:center;line-height:1}.buy .n small{display:block;font-size:12px;font-weight:600;color:var(--muted)}
 .shop{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:28px;align-items:start}
-.auth{position:fixed;inset:0;z-index:20;background:var(--bg);display:grid;place-items:center;padding:20px}
-.auth form{width:min(380px,100%);display:grid;gap:12px;background:var(--panel);border-radius:20px;padding:24px}
+.auth,.onb{position:fixed;inset:0;z-index:20;background:var(--bg);display:grid;place-items:center;padding:20px;overflow:auto}
+.auth form{width:min(400px,100%);display:grid;gap:12px;background:var(--panel);border-radius:24px;padding:28px 24px;box-shadow:var(--shadow)}
 .auth label{display:grid;gap:4px;font-weight:600}
 .auth .err{color:var(--danger);min-height:1.4em;font-size:14px;margin:0}
+.auth .msg{color:var(--ok);font-size:14px;margin:0}
+.auth .msg:empty,.auth .err:empty{display:none}
+.pw{position:relative}.pw input{width:100%;padding-inline-start:48px}
+.pw .eye{position:absolute;inset-inline-start:2px;top:50%;transform:translateY(-50%);width:44px;height:40px;min-height:0;padding:0;border:0;border-radius:10px;background:none;color:var(--muted);display:grid;place-items:center}
+.pw .eye svg{width:22px;height:22px}
+.rowx{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;font-size:15px}
+.rowx label{display:flex;gap:8px;align-items:center;font-weight:600;cursor:pointer}
+.rowx input[type=checkbox]{width:20px;height:20px;min-height:0;accent-color:var(--accent)}
+.link{background:none;border:0;min-height:40px;padding:4px 2px;color:var(--accent);font-weight:600;border-radius:8px}
+.brand{display:flex;align-items:center;gap:10px}.brand i{width:12px;height:12px;border-radius:50%;background:var(--accent)}
+.onbox{width:min(560px,100%);background:var(--panel);border-radius:24px;padding:26px 22px;box-shadow:var(--shadow);display:grid;gap:14px}
+.slots{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.slot{display:grid;gap:8px;text-align:center;font-weight:600}
+.slot label{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;aspect-ratio:3/4;border:2px dashed var(--line);border-radius:18px;cursor:pointer;background:var(--soft);overflow:hidden;color:var(--muted);font-size:14px;padding:10px}
+.slot label:focus-within{outline:3px solid var(--accent)}
+.slot input{position:absolute;opacity:0;width:1px;height:1px}
+.slot img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.slot small{color:var(--muted);font-weight:400}
 .top{display:flex;justify-content:space-between;align-items:start;gap:12px}
 .who{font-size:13px;color:var(--muted);text-align:end}
 .note{font-size:13px;color:var(--muted);margin-top:24px}
@@ -103,17 +125,32 @@ label.drop input{position:absolute;opacity:0;width:1px;height:1px}
 <body>
 <div class="auth" id="auth" hidden>
   <form id="authForm" novalidate>
-    <h1 style="font-size:36px">دولابي الذكي</h1>
-    <p class="sub" style="margin:0">سجل دخول عشان دولابك يتحفظ على حسابك.</p>
-    <label>الإيميل<input type="email" id="email" autocomplete="email" required dir="ltr"></label>
-    <label>الباسورد<input type="password" id="pass" autocomplete="current-password" minlength="6" required dir="ltr"></label>
+    <div class="brand"><i></i><h1 style="font-size:32px">دولابي الذكي</h1></div>
+    <p class="sub" style="margin:0" id="authSub">سجل دخول عشان دولابك يتحفظ على حسابك.</p>
+    <label id="emailRow">الإيميل<input type="email" id="email" autocomplete="email" required dir="ltr"></label>
+    <label id="passRow">الباسورد<span class="pw"><input type="password" id="pass" autocomplete="current-password" minlength="6" required dir="ltr"><button type="button" class="eye" data-for="pass" aria-label="اظهر الباسورد" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg></button></span></label>
+    <label id="pass2Row" hidden>أكّد الباسورد<span class="pw"><input type="password" id="pass2" autocomplete="new-password" minlength="6" dir="ltr"><button type="button" class="eye" data-for="pass2" aria-label="اظهر الباسورد" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg></button></span></label>
+    <div class="rowx" id="rememberRow"><label><input type="checkbox" id="remember" checked> تذكرني</label><button type="button" class="link" id="forgotLink">نسيت كلمة المرور؟</button></div>
     <p class="err" id="authErr" aria-live="polite"></p>
+    <p class="msg" id="authMsg" aria-live="polite"></p>
     <button class="primary" type="submit" id="authGo">دخول</button>
     <button type="button" id="authSwitch">معنديش حساب، اعمل حساب جديد</button>
   </form>
 </div>
+<div class="onb" id="onb" hidden>
+  <div class="onbox">
+    <div class="brand"><i></i><h2 style="margin:0">خلّينا نتعرف عليك</h2></div>
+    <p class="sub" style="margin:0">حط صورتين ليك. هنستخدمهم عشان نوريك نفسك لابس الطقم بتاع كل يوم. صورك خاصة بحسابك وماحدش غيرك يشوفها.</p>
+    <div class="slots">
+      <div class="slot"><label><input type="file" id="bodyFile" accept="image/*"><img id="bodyPrev" alt="" hidden><span id="bodyHint">صورة كاملة<br><small>واقف، من الراس للرجلين، ضهرك للحيطة</small></span></label>صورة بجسمك كله</div>
+      <div class="slot"><label><input type="file" id="faceFile" accept="image/*"><img id="facePrev" alt="" hidden><span id="faceHint">سيلفي<br><small>وشك واضح وفي نور كويس</small></span></label>صورة لوشك</div>
+    </div>
+    <p class="err" id="onbErr" aria-live="polite" style="color:var(--danger);margin:0;min-height:1.4em"></p>
+    <div class="row"><button class="primary" id="onbSave">احفظ</button><button id="onbLater">بعدين</button></div>
+  </div>
+</div>
 <header class="band" style="padding-bottom:0">
-  <div class="top"><h1>دولابي الذكي</h1><div class="who"><span id="who"></span><br><button class="sm" id="logout" hidden>خروج</button></div></div>
+  <div class="top"><h1>دولابي الذكي</h1><div class="who"><span id="who"></span><div class="row" style="justify-content:flex-end;margin-top:4px"><button class="sm" id="myPhotos" hidden>صوري</button><button class="sm" id="logout" hidden>خروج</button></div></div></div>
   <p class="sub">حلّل صور لبس، قول عندك إيه، وكل يوم يقولك تلبس إيه وناقصك تشتري إيه.</p>
   <nav role="tablist">
     <button role="tab" aria-selected="true" data-v="today">ألبس إيه النهارده</button>
@@ -241,12 +278,13 @@ const lookalike=(a,b)=>a.category===b.category&&(!a.pattern||!b.pattern||a.patte
 
 /* ---------- server API ---------- */
 let TOKEN='',items=[],wish=[],worn={};
-try{TOKEN=localStorage.getItem('dolaby-token')||''}catch{}
+try{TOKEN=localStorage.getItem('dolaby-token')||sessionStorage.getItem('dolaby-token')||''}catch{}
+let PROFILE={};
 const setStatus=t=>{$('status').textContent=t};
 async function api(path,opts={}){
   const r=await fetch(path,{...opts,headers:{...(opts.body&&!(opts.body instanceof Blob)?{'Content-Type':'application/json'}:{}),...(TOKEN?{Authorization:'Bearer '+TOKEN}:{}),...(opts.headers||{})}});
   let j={};try{j=await r.json()}catch{}
-  if(r.status===401&&!path.startsWith('/api/login')&&!path.startsWith('/api/register')){logout(true);throw {code:'auth',message:j.error}}
+  if(r.status===401&&TOKEN&&!/^\/api\/(login|register|forgot|reset)/.test(path)){logout(true);throw {code:'auth',message:j.error}}
   if(!r.ok)throw {code:r.status,message:j.error||'حصلت مشكلة.'};
   return j;
 }
@@ -258,18 +296,56 @@ async function removeDoc(it){await api('/api/items/'+it.id,{method:'DELETE'});it
 async function putWorn(){const d=today();await api('/api/worn',{method:'PUT',body:JSON.stringify({day:d,ids:worn[d]||[]})});renderAll()}
 async function loadState(){
   setStatus('بفتح الدولاب...');
-  try{const s=await api('/api/state');items=s.items||[];wish=s.wish||[];worn=s.worn||{};$('who').textContent=s.email||'';$('logout').hidden=false;
+  try{const s=await api('/api/state');items=s.items||[];wish=s.wish||[];worn=s.worn||{};PROFILE=s.profile||{};$('who').textContent=s.email||'';$('logout').hidden=false;$('myPhotos').hidden=false;
+    if((!PROFILE.face||!PROFILE.body)&&!sessionStorage.getItem('dolaby-onb-later'))openOnb();
     setStatus(items.length?'':'الدولاب فاضي. ابدأ من «حلّل صور».');renderAll()}
   catch(e){if(e.code!=='auth')setStatus('مش قادر أوصل للسيرفر. اتأكد من النت وجرّب تاني.')}
 }
-function logout(silent){if(!silent&&TOKEN)api('/api/logout',{method:'POST'}).catch(()=>{});TOKEN='';try{localStorage.removeItem('dolaby-token')}catch{}items=[];wish=[];worn={};renderAll();$('who').textContent='';$('logout').hidden=true;$('auth').hidden=false}
+function logout(silent){if(!silent&&TOKEN)api('/api/logout',{method:'POST'}).catch(()=>{});TOKEN='';try{localStorage.removeItem('dolaby-token');sessionStorage.removeItem('dolaby-token')}catch{}PROFILE={};$('myPhotos').hidden=true;items=[];wish=[];worn={};renderAll();$('who').textContent='';$('logout').hidden=true;$('auth').hidden=false}
 $('logout').onclick=()=>logout();
 {let mode='login';
-$('authSwitch').onclick=()=>{mode=mode==='login'?'register':'login';$('authGo').textContent=mode==='login'?'دخول':'اعمل حساب';$('authSwitch').textContent=mode==='login'?'معنديش حساب، اعمل حساب جديد':'عندي حساب، سجل دخول';$('pass').autocomplete=mode==='login'?'current-password':'new-password';$('authErr').textContent=''};
-$('authForm').onsubmit=async e=>{e.preventDefault();$('authGo').disabled=true;$('authErr').textContent='';
-  try{const r=await post('/api/'+mode,{email:$('email').value,password:$('pass').value});TOKEN=r.token;try{localStorage.setItem('dolaby-token',TOKEN)}catch{}$('auth').hidden=true;$('pass').value='';await loadState()}
-  catch(err){$('authErr').textContent=err.message||'حصلت مشكلة.'}
-  $('authGo').disabled=false};}
+const show=(id,on)=>{$(id).hidden=!on};
+function setMode(m,msg){
+  mode=m;$('authErr').textContent='';$('authMsg').textContent=msg||'';
+  const L=m==='login',R=m==='register',F=m==='forgot',X=m==='reset';
+  show('emailRow',!X);show('passRow',!F);show('pass2Row',R||X);show('rememberRow',L);show('authSwitch',!X);
+  $('authGo').textContent=L?'دخول':R?'اعمل حساب':F?'ابعتلي لينك':'غيّر الباسورد';
+  $('authSwitch').textContent=L?'معنديش حساب، اعمل حساب جديد':'رجوع لتسجيل الدخول';
+  $('authSub').textContent=L?'سجل دخول عشان دولابك يتحفظ على حسابك.':R?'حساب جديد في أقل من دقيقة.':F?'اكتب إيميلك وهنبعتلك لينك تغيّر بيه الباسورد.':'اكتب الباسورد الجديد.';
+  $('pass').autocomplete=L?'current-password':'new-password';$('passRow').firstChild.textContent=X?'الباسورد الجديد':'الباسورد';
+}
+for(const b of document.querySelectorAll('.eye'))b.onclick=()=>{const i=$(b.dataset.for),on=i.type==='password';i.type=on?'text':'password';b.setAttribute('aria-pressed',on);b.setAttribute('aria-label',on?'اخفي الباسورد':'اظهر الباسورد');b.style.color=on?'var(--accent)':''};
+$('authSwitch').onclick=()=>setMode(mode==='login'?'register':'login');
+$('forgotLink').onclick=()=>setMode('forgot');
+const resetTok=new URLSearchParams(location.search).get('reset');
+if(resetTok&&/^[0-9a-f]{64}$/.test(resetTok))setMode('reset');
+function saveToken(t,remember){TOKEN=t;try{(remember?localStorage:sessionStorage).setItem('dolaby-token',t);(remember?sessionStorage:localStorage).removeItem('dolaby-token')}catch{}}
+$('authForm').onsubmit=async e=>{e.preventDefault();$('authErr').textContent='';$('authMsg').textContent='';
+  const email=$('email').value.trim(),pass=$('pass').value,pass2=$('pass2').value;
+  if((mode==='register'||mode==='reset')&&pass!==pass2){$('authErr').textContent='الباسوردين مش زي بعض.';return}
+  if(mode!=='forgot'&&pass.length<6){$('authErr').textContent='الباسورد لازم 6 حروف على الأقل.';return}
+  $('authGo').disabled=true;
+  try{
+    if(mode==='forgot'){await post('/api/forgot',{email});setMode('login','لو الإيميل ده عندنا، هيوصلك لينك خلال دقايق. بص في الـSpam كمان.')}
+    else if(mode==='reset'){await post('/api/reset',{token:resetTok,password:pass});history.replaceState(null,'',location.pathname);$('pass').value=$('pass2').value='';setMode('login','الباسورد اتغيّر. سجل دخول بالباسورد الجديد.')}
+    else{const remember=mode==='register'||$('remember').checked;const r=await post('/api/'+mode,{email,password:pass,remember});saveToken(r.token,remember);$('auth').hidden=true;$('pass').value=$('pass2').value='';await loadState()}
+  }catch(err){$('authErr').textContent=err.message||'حصلت مشكلة.'}
+  $('authGo').disabled=false};
+}
+/* ---------- profile photos (onboarding) ---------- */
+const ONB={face:null,body:null};
+function openOnb(){$('onbErr').textContent='';for(const k of ['face','body']){ONB[k]=null;const p=$(k+'Prev');if(PROFILE[k]){p.src=srcOf(PROFILE[k]);p.hidden=false;$(k+'Hint').hidden=true}else{p.hidden=true;$(k+'Hint').hidden=false}}$('onb').hidden=false}
+for(const k of ['face','body'])$(k+'File').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{const img=await loadImg(f);ONB[k]=img;const p=$(k+'Prev');p.src=img.src;p.hidden=false;$(k+'Hint').hidden=true}catch{$('onbErr').textContent='الصورة دي مش راضية تفتح.'}};
+$('onbLater').onclick=()=>{try{sessionStorage.setItem('dolaby-onb-later','1')}catch{}$('onb').hidden=true};
+$('myPhotos').onclick=openOnb;
+$('onbSave').onclick=async()=>{
+  if(!ONB.face&&!ONB.body){$('onb').hidden=true;return}
+  const b=$('onbSave');b.disabled=true;$('onbErr').textContent='بحفظ صورك...';
+  try{const body={};for(const k of ['face','body'])if(ONB[k])body[k]=await upload(await toBlob(ONB[k],1600));
+    PROFILE=await api('/api/profile',{method:'PUT',body:JSON.stringify(body)});$('onb').hidden=true;
+    setStatus(PROFILE.face&&PROFILE.body?'صورك اتحفظت.':'اتحفظت. ناقص صورة كمان من «صوري».')}
+  catch(err){$('onbErr').textContent=err.message||'ماعرفتش أحفظ، جرّب تاني.'}
+  b.disabled=false};
 function initStore(){if(TOKEN){$('auth').hidden=true;loadState()}else{$('auth').hidden=false;setStatus('')}}
 $('getWeather').onclick=async()=>{const b=$('getWeather');b.disabled=true;try{const w=await api('/api/weather?city='+encodeURIComponent($('city').value.trim()));$('temp').value=w.temp;$('why').textContent=`${w.city}: من ${Math.round(w.min)}° لـ ${Math.round(w.max)}°.`;try{localStorage.setItem('wardrobe-temp',w.temp);localStorage.setItem('dolaby-city',$('city').value)}catch{}}catch(e){$('why').textContent=e.message||'مش قادر أجيب الجو.'}b.disabled=false};
 try{const c=localStorage.getItem('dolaby-city');if(c)$('city').value=c}catch{}

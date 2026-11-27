@@ -13,6 +13,8 @@ ASP.NET Core 8 + SQL Server، ومعاه تطبيق أندرويد (WebView) ف�
    - `PUT-DB-PASSWORD` ← باسورد الداتا بيز
    - `PUT-CLAUDE-KEY` ← مفتاح Claude
 4. افتح الموقع واعمل حساب. الجداول بتتعمل لوحدها.
+5. (اختياري) عشان «نسيت كلمة المرور» يبعت إيميل: املا `SMTP_HOST` و`SMTP_USER` و`SMTP_PASS` في `web.config`
+   (مثلاً Gmail: `smtp.gmail.com` وبورت 587 و App password من إعدادات حساب جوجل).
    لو فيه مشكلة في الداتا بيز، الموقع هيقولك السبب بالعربي.
 
 بعد كده أي تعديل: `git push` ← **Pull latest** ← **Build & publish**.

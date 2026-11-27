@@ -9,6 +9,8 @@ using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.StaticFiles;
 using Microsoft.Data.SqlClient;
+using System.Net;
+using System.Net.Mail;
 
 var builder = WebApplication.CreateBuilder(args);
 builder.Services.Configure<IISServerOptions>(o => o.MaxRequestBodySize = 20 * 1024 * 1024);
@@ -33,6 +35,10 @@ App.ApiKey = cfg["Anthropic:ApiKey"] ?? "";
 if (string.IsNullOrWhiteSpace(App.ApiKey) || App.ApiKey.StartsWith("PUT-")) App.ApiKey = cfg["ANTHROPIC_API_KEY"] ?? "";
 if (App.ApiKey.StartsWith("PUT-")) App.ApiKey = "";
 App.Model = cfg["Anthropic:Model"] ?? "claude-sonnet-5-5";
+App.PublicUrl = cfg["SITE_URL"] ?? "";
+Mailer.Host = cfg["SMTP_HOST"] ?? ""; Mailer.User = cfg["SMTP_USER"] ?? ""; Mailer.Pass = cfg["SMTP_PASS"] ?? "";
+Mailer.From = cfg["SMTP_FROM"] ?? Mailer.User;
+if (int.TryParse(cfg["SMTP_PORT"], out var sp)) Mailer.Port = sp;
 App.Daily = int.TryParse(cfg["DailyAnalyses"], out var dl) ? dl : 40;
 App.AllowSignup = cfg["AllowSignup"] != "false";
 App.Mock = cfg["MockAi"] == "true";
@@ -109,7 +115,9 @@ async Task<IResult> Auth(HttpContext ctx, AuthReq b, bool register)
     }
     else if (uid == null || stored == null || !Pw.Check(pass, stored)) return Err(401, "الإيميل أو الباسورد غلط.");
     var token = App.NewId(32);
-    await Db.Cmd(c, "INSERT INTO dl_sessions(token,user_id,created) VALUES(@t,@u,SYSUTCDATETIME())", ("@t", token), ("@u", uid)).ExecuteNonQueryAsync();
+    var days = register || b.Remember == true ? 90 : 1;   // «تذكرني»: 90 يوم، غير كده يوم واحد
+    await Db.Cmd(c, "INSERT INTO dl_sessions(token,user_id,created,expires) VALUES(@t,@u,SYSUTCDATETIME(),DATEADD(day,@d,SYSUTCDATETIME()))",
+        ("@t", token), ("@u", uid), ("@d", days)).ExecuteNonQueryAsync();
     return Results.Json(new { token, email });
 }
 
@@ -120,19 +128,74 @@ app.MapPost("/api/logout", async (HttpContext ctx) =>
     return Results.Json(new { ok = true });
 });
 
+app.MapPost("/api/forgot", async (HttpContext ctx, ForgotReq b) =>
+{
+    if (App.Limited("forgot:" + ctx.Connection.RemoteIpAddress, 5, TimeSpan.FromMinutes(15)))
+        return Err(429, "محاولات كتير، استنى شوية.");
+    if (!Mailer.Enabled) return Err(503, "استرجاع كلمة المرور مش متفعّل على السيرفر لسه (إعدادات SMTP ناقصة في web.config).");
+    var email = (b.Email ?? "").Trim().ToLowerInvariant();
+    await using var c = await Db.Open();
+    var uid = Regex.IsMatch(email, @"^[^\s@]+@[^\s@]+\.[^\s@]+$")
+        ? await Db.Cmd(c, "SELECT id FROM dl_users WHERE email=@e", ("@e", email)).ExecuteScalarAsync() as string : null;
+    if (uid != null)   // نفس الرد في الحالتين عشان محدش يعرف مين متسجل
+    {
+        var token = App.NewId(32);
+        await Db.Cmd(c, @"DELETE FROM dl_resets WHERE user_id=@u OR expires < SYSUTCDATETIME();
+INSERT INTO dl_resets(token_hash,user_id,expires) VALUES(@h,@u,DATEADD(hour,1,SYSUTCDATETIME()));",
+            ("@u", uid), ("@h", App.Sha(token))).ExecuteNonQueryAsync();
+        var link = $"{App.SiteUrl(ctx)}/?reset={token}";
+        try
+        {
+            await Mailer.Send(email, "دولابي: تغيير كلمة المرور",
+                $"<div dir=rtl style='font-family:sans-serif'><h2>تغيير كلمة المرور</h2><p>دوس على الزرار ده عشان تعمل باسورد جديد. اللينك شغال لمدة ساعة.</p>" +
+                $"<p><a href='{link}' style='background:#151515;color:#fff;padding:12px 22px;border-radius:30px;text-decoration:none'>غيّر الباسورد</a></p>" +
+                "<p style='color:#777'>لو إنت ماطلبتش ده، تجاهل الرسالة.</p></div>");
+        }
+        catch (Exception e) { app.Logger.LogError(e, "SMTP"); return Err(502, "ماعرفتش أبعت الإيميل دلوقتي، جرّب كمان شوية."); }
+    }
+    return Results.Json(new { ok = true });
+});
+
+app.MapPost("/api/reset", async (HttpContext ctx, ResetReq b) =>
+{
+    if (App.Limited("reset:" + ctx.Connection.RemoteIpAddress, 10, TimeSpan.FromMinutes(15))) return Err(429, "محاولات كتير، استنى شوية.");
+    var pass = b.Password ?? "";
+    if (b.Token == null || !Regex.IsMatch(b.Token, "^[0-9a-f]{64}$")) return Err(400, "اللينك مش صحيح.");
+    if (pass.Length < 6 || pass.Length > 200) return Err(400, "الباسورد لازم 6 حروف على الأقل.");
+    await using var c = await Db.Open();
+    var uid = await Db.Cmd(c, "SELECT user_id FROM dl_resets WHERE token_hash=@h AND expires > SYSUTCDATETIME()", ("@h", App.Sha(b.Token))).ExecuteScalarAsync() as string;
+    if (uid == null) return Err(400, "اللينك انتهى أو اتستخدم قبل كده. اطلب لينك جديد.");
+    await Db.Cmd(c, @"UPDATE dl_users SET pass=@p WHERE id=@u;
+DELETE FROM dl_resets WHERE user_id=@u;
+DELETE FROM dl_sessions WHERE user_id=@u;", ("@p", Pw.Hash(pass)), ("@u", uid)).ExecuteNonQueryAsync();
+    return Results.Json(new { ok = true });
+});
+
+app.MapPut("/api/profile", async (HttpContext ctx, ProfileReq b) =>
+{
+    var uid = await App.RequireUser(ctx);
+    await using var c = await Db.Open();
+    async Task<bool> Own(string? x) => x != null && App.IsId(x) &&
+        await Db.Cmd(c, "SELECT 1 FROM dl_images WHERE id=@i AND user_id=@u", ("@i", x), ("@u", uid)).ExecuteScalarAsync() != null;
+    if (await Own(b.Face)) await Db.Cmd(c, "UPDATE dl_users SET face_image=@x WHERE id=@u", ("@x", b.Face), ("@u", uid)).ExecuteNonQueryAsync();
+    if (await Own(b.Body)) await Db.Cmd(c, "UPDATE dl_users SET body_image=@x WHERE id=@u", ("@x", b.Body), ("@u", uid)).ExecuteNonQueryAsync();
+    return Results.Json(await Db.Profile(c, uid));
+});
+
 // ---------- الدولاب ----------
 app.MapGet("/api/state", async (HttpContext ctx) =>
 {
     var uid = await App.RequireUser(ctx);
     await using var c = await Db.Open();
     var email = (string?)await Db.Cmd(c, "SELECT email FROM dl_users WHERE id=@u", ("@u", uid)).ExecuteScalarAsync();
+    var profile = await Db.Profile(c, uid);
     var items = new List<object>(); var wish = new List<object>();
     await using (var r = await Db.Cmd(c, $"SELECT {Db.ItemCols} FROM dl_items WHERE user_id=@u ORDER BY added, seq", ("@u", uid)).ExecuteReaderAsync())
         while (await r.ReadAsync()) { var it = Db.ReadItem(r); (it.kind == "want" ? wish : items).Add(it); }
     var worn = new Dictionary<string, string[]>();
     await using (var r = await Db.Cmd(c, "SELECT day, ids FROM dl_worn WHERE user_id=@u", ("@u", uid)).ExecuteReaderAsync())
         while (await r.ReadAsync()) worn[r.GetString(0)] = JsonSerializer.Deserialize<string[]>(r.GetString(1)) ?? Array.Empty<string>();
-    return Results.Json(new { email, items, wish, worn });
+    return Results.Json(new { email, profile, items, wish, worn });
 });
 
 app.MapPost("/api/images", async (HttpContext ctx) =>
@@ -199,7 +262,7 @@ app.MapDelete("/api/items/{id}", async (HttpContext ctx, string id) =>
     foreach (var img in new[] { it.image, it.source })   // امسح الصور اللي مابقاش حد بيستخدمها
     {
         if (img == null) continue;
-        if (await Db.Cmd(c, "SELECT TOP 1 1 FROM dl_items WHERE image=@x OR source=@x", ("@x", img)).ExecuteScalarAsync() != null) continue;
+        if (await Db.Cmd(c, "SELECT TOP 1 1 FROM dl_items WHERE image=@x OR source=@x UNION ALL SELECT TOP 1 1 FROM dl_users WHERE face_image=@x OR body_image=@x", ("@x", img)).ExecuteScalarAsync() != null) continue;
         var file = (string?)await Db.Cmd(c, "SELECT [file] FROM dl_images WHERE id=@x", ("@x", img)).ExecuteScalarAsync();
         if (file != null) { try { File.Delete(Path.Combine(App.ImagesDir, file)); } catch { } }
         await Db.Cmd(c, "DELETE FROM dl_images WHERE id=@x", ("@x", img)).ExecuteNonQueryAsync();
@@ -283,7 +346,10 @@ app.Run();
 static IResult Err(int code, string msg) => Results.Json(new { error = msg }, statusCode: code);
 
 // ======================================================================
-record AuthReq(string? Email, string? Password);
+record AuthReq(string? Email, string? Password, bool? Remember);
+record ForgotReq(string? Email);
+record ResetReq(string? Token, string? Password);
+record ProfileReq(string? Face, string? Body);
 record ItemReq(string? Kind, string? Category, string? Color, string? Pattern, string? Desc, string? Image, string? Source);
 record PatchReq(string? Kind, string? Category);
 record WornReq(string? Day, List<string>? Ids);
@@ -333,6 +399,9 @@ static class App
     public static bool IsHex(string? s) => s != null && Regex.IsMatch(s, "^#[0-9a-fA-F]{6}$");
     public static string Cut(string? s, int n) => s == null ? "" : s.Length > n ? s[..n] : s;
     public static string Today() => DateTime.UtcNow.ToString("yyyy-MM-dd");
+    public static string Sha(string s) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(s))).ToLowerInvariant();
+    public static string PublicUrl = "";
+    public static string SiteUrl(HttpContext ctx) => PublicUrl != "" ? PublicUrl.TrimEnd('/') : $"{ctx.Request.Scheme}://{ctx.Request.Host}";
 
     public static bool Limited(string key, int max, TimeSpan win)
     {
@@ -356,7 +425,7 @@ static class App
     {
         var t = TokenOf(ctx); if (t == null) return null;
         await using var c = await Db.Open();
-        return await Db.Cmd(c, "SELECT user_id FROM dl_sessions WHERE token=@t", ("@t", t)).ExecuteScalarAsync() as string;
+        return await Db.Cmd(c, "SELECT user_id FROM dl_sessions WHERE token=@t AND (expires IS NULL OR expires > SYSUTCDATETIME())", ("@t", t)).ExecuteScalarAsync() as string;
     }
     public static async Task<string> RequireUser(HttpContext ctx) => await UserOf(ctx) ?? throw new ApiError(401, "لازم تسجل دخول.");
 
@@ -378,6 +447,19 @@ static class App
         if (b[0] == 0x89 && b[1] == 0x50 && b[2] == 0x4E && b[3] == 0x47) return "image/png";
         if (Encoding.ASCII.GetString(b, 0, 4) == "RIFF" && Encoding.ASCII.GetString(b, 8, 4) == "WEBP") return "image/webp";
         return null;
+    }
+}
+
+static class Mailer
+{
+    public static string Host = "", User = "", Pass = "", From = "";
+    public static int Port = 587;
+    public static bool Enabled => Host != "" && From != "" && !Host.StartsWith("PUT-") && !Pass.StartsWith("PUT-");
+    public static async Task Send(string to, string subject, string html)
+    {
+        using var client = new SmtpClient(Host, Port) { EnableSsl = true, Credentials = new NetworkCredential(User, Pass) };
+        using var msg = new MailMessage(new MailAddress(From, "دولابي"), new MailAddress(to)) { Subject = subject, Body = html, IsBodyHtml = true };
+        await client.SendMailAsync(msg);
     }
 }
 
@@ -418,6 +500,13 @@ static class Db
         return new ItemOut(r.GetString(0), S(1) ?? "item", S(2) ?? "shirt", S(3) ?? "#888888", S(4) ?? "", S(5) ?? "", S(6), S(7), S(8) ?? "");
     }
 
+    public static async Task<object> Profile(SqlConnection c, string uid)
+    {
+        await using var r = await Cmd(c, "SELECT face_image, body_image FROM dl_users WHERE id=@u", ("@u", uid)).ExecuteReaderAsync();
+        if (!await r.ReadAsync()) return new { face = (string?)null, body = (string?)null };
+        return new { face = r.IsDBNull(0) ? null : r.GetString(0), body = r.IsDBNull(1) ? null : r.GetString(1) };
+    }
+
     public static async Task<ItemOut?> FindItem(SqlConnection c, string id, string uid)
     {
         await using var r = await Cmd(c, $"SELECT {ItemCols} FROM dl_items WHERE id=@i AND user_id=@u", ("@i", id), ("@u", uid)).ExecuteReaderAsync();
@@ -456,7 +545,14 @@ IF OBJECT_ID('dbo.dl_worn') IS NULL CREATE TABLE dbo.dl_worn(
   user_id CHAR(24) NOT NULL, day VARCHAR(10) NOT NULL, ids NVARCHAR(400) NOT NULL, PRIMARY KEY(user_id, day));
 IF OBJECT_ID('dbo.dl_usage') IS NULL CREATE TABLE dbo.dl_usage(
   user_id CHAR(24) NOT NULL, day VARCHAR(10) NOT NULL, n INT NOT NULL, PRIMARY KEY(user_id, day));
+IF OBJECT_ID('dbo.dl_resets') IS NULL CREATE TABLE dbo.dl_resets(
+  token_hash CHAR(64) NOT NULL PRIMARY KEY, user_id CHAR(24) NOT NULL, expires DATETIME2 NOT NULL);
+IF COL_LENGTH('dbo.dl_sessions','expires') IS NULL ALTER TABLE dbo.dl_sessions ADD expires DATETIME2 NULL;
+IF COL_LENGTH('dbo.dl_users','face_image') IS NULL ALTER TABLE dbo.dl_users ADD face_image CHAR(24) NULL;
+IF COL_LENGTH('dbo.dl_users','body_image') IS NULL ALTER TABLE dbo.dl_users ADD body_image CHAR(24) NULL;
 ").ExecuteNonQueryAsync();
+        // جلسات قديمة منتهية
+        await Cmd(c, "DELETE FROM dl_sessions WHERE expires < SYSUTCDATETIME()").ExecuteNonQueryAsync();
     }
 }
 

@@ -24,9 +24,9 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle saved) {
         super.onCreate(saved);
-        getWindow().setStatusBarColor(Color.parseColor("#1F3A68"));
+        getWindow().setStatusBarColor(Color.parseColor("#151515"));
         web = new WebView(this);
-        web.setBackgroundColor(Color.parseColor("#F1D3A2"));
+        web.setBackgroundColor(Color.parseColor("#F7F6F3"));
         setContentView(web);
 
         WebSettings s = web.getSettings();
@@ -50,10 +50,10 @@ public class MainActivity extends Activity {
             @Override
             public void onReceivedError(WebView view, WebResourceRequest req, WebResourceError err) {
                 if (req.isForMainFrame()) {
-                    String html = "<html dir='rtl'><body style='font-family:sans-serif;background:#F1D3A2;color:#1b1712;"
+                    String html = "<html dir='rtl'><body style='font-family:sans-serif;background:#F7F6F3;color:#1b1712;"
                         + "display:flex;flex-direction:column;align-items:center;justify-content:center;height:90vh;text-align:center'>"
                         + "<h2>مفيش اتصال</h2><p>اتأكد من النت وجرّب تاني.</p>"
-                        + "<button style='font-size:18px;padding:12px 28px;border-radius:30px;border:0;background:#1F3A68;color:#fff' "
+                        + "<button style='font-size:18px;padding:12px 28px;border-radius:30px;border:0;background:#151515;color:#fff' "
                         + "onclick=\"location.href='" + BuildConfig.SERVER_URL + "'\">جرّب تاني</button></body></html>";
                     view.loadDataWithBaseURL(null, html, "text/html", "utf-8", null);
                 }
