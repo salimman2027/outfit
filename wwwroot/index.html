@@ -1,0 +1,503 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>دولابي الذكي</title>
+<meta name="theme-color" content="#1f3a68">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icon-192.png">
+<link rel="apple-touch-icon" href="/icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+/* VOICE: friendly shop-window, short Egyptian Arabic lines
+   IDEA: the store's poster backdrop: today's outfit stands on a sand wall
+   PICTURE: the outfit stacked top-to-shoes, large; in review, the photo with its boxes
+   COLOUR and TYPE: sand ground, near-black ink, navy accent, camel support; Cairo
+   LAYOUT: tabs, then one working view; single column under 760px */
+:root{color-scheme:light dark;
+--bg:light-dark(#f1d3a2,#1a1510);--panel:light-dark(#f8e6c8,#251e17);--ink:light-dark(#1b1712,#f3e6d2);
+--muted:light-dark(#6b5a44,#bba98f);--line:light-dark(#d9b67f,#3d3226);--navy:light-dark(#1f3a68,#8fb0e8);
+--on-navy:light-dark(#fff,#0f1a2e);--danger:light-dark(#a1281d,#ff8a7a);--ok:light-dark(#1f6b3f,#7fd6a0)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 Cairo,"Segoe UI",Tahoma,sans-serif;overflow-x:clip}
+.band{padding:clamp(20px,3.5vw,48px) max(5vw,16px);max-width:1240px;margin:auto}
+h1{font-size:clamp(32px,5vw,48px);line-height:1.05;margin:0;font-weight:800;text-wrap:balance}
+h2{font-size:22px;margin:0 0 12px;font-weight:800}
+.sub{color:var(--muted);margin:6px 0 0}
+nav{display:flex;gap:8px;flex-wrap:wrap;margin-top:20px}
+button{font:inherit;font-weight:600;min-height:44px;padding:8px 18px;border-radius:999px;border:1.5px solid var(--ink);background:transparent;color:var(--ink);cursor:pointer}
+button.primary{background:var(--navy);border-color:var(--navy);color:var(--on-navy)}
+button.sm{min-height:38px;padding:4px 12px;font-size:14px}
+button.danger{border-color:var(--danger);color:var(--danger)}
+nav button[aria-selected=true],button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+button.have[aria-pressed=true]{background:var(--ok);border-color:var(--ok);color:var(--bg)}
+button:focus-visible,input:focus-visible,select:focus-visible,label.drop:focus-within{outline:3px solid var(--navy);outline-offset:2px}
+button:disabled{opacity:.45;cursor:default}
+input,select{font:inherit;font-size:16px;min-height:44px;padding:6px 12px;border-radius:10px;border:1.5px solid var(--line);background:var(--panel);color:var(--ink)}
+.status{font-size:14px;color:var(--muted);margin-top:8px;min-height:1.4em}
+.view{display:none}.view.on{display:block}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.today{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.3fr);gap:clamp(20px,4vw,56px);align-items:start}
+.panel{display:grid;gap:14px;background:var(--panel);border-radius:18px;padding:20px}
+.panel label{display:grid;gap:4px;font-weight:600}
+.why{font-size:15px;color:var(--muted);margin:0}
+.stage{min-height:460px;border-radius:22px;background:radial-gradient(120% 80% at 50% 10%,light-dark(#f8e2bb,#2b2219),transparent 70%);display:flex;align-items:center;justify-content:center;padding:18px}
+.look{display:grid;gap:6px;justify-items:center;width:min(360px,100%)}
+.look figure{margin:0;width:100%;display:grid;grid-template-columns:minmax(0,1fr) 96px;align-items:center;gap:10px}
+.look img{width:100%;max-height:210px;object-fit:contain;border-radius:12px;filter:drop-shadow(0 10px 12px rgb(0 0 0/.22))}
+.look figcaption{font-size:14px;display:grid;gap:2px}
+.pair{display:grid;grid-template-columns:1fr 1fr;gap:8px;width:100%}.pair figure{grid-template-columns:1fr}
+.dot{display:inline-block;width:14px;height:14px;border-radius:50%;border:1px solid rgb(0 0 0/.25);vertical-align:-2px;margin-inline-end:6px;flex:none}
+.empty{text-align:center;color:var(--muted);max-width:360px;margin:auto}
+.empty b{display:block;color:var(--ink);font-size:20px;margin-bottom:6px}
+.split{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:24px;align-items:start}
+label.drop{display:grid;place-items:center;text-align:center;min-height:200px;border:2px dashed var(--line);border-radius:18px;padding:20px;cursor:pointer;background:var(--panel)}
+label.drop input{position:absolute;opacity:0;width:1px;height:1px}
+.thumbs{display:flex;gap:8px;overflow-x:auto;padding:8px 0}
+.thumbs button{padding:0;min-height:0;border-radius:10px;border-width:3px;flex:none;width:64px;height:64px;overflow:hidden;position:relative}
+.thumbs button[aria-pressed=true]{border-color:var(--navy);background:none}
+.thumbs img{width:100%;height:100%;object-fit:cover;display:block}
+.thumbs small{position:absolute;inset:auto 0 0;background:rgb(0 0 0/.6);color:#fff;font-size:11px;line-height:1.5}
+.canvas{position:relative;border-radius:14px;overflow:hidden;user-select:none;-webkit-user-select:none}
+.canvas.drawing{touch-action:none;cursor:crosshair;outline:3px solid var(--navy)}
+.canvas>img{display:block;width:100%;height:auto}
+.box{position:absolute;border:2.5px solid;border-radius:6px;pointer-events:none}
+.box span{position:absolute;top:-1px;inset-inline-start:-1px;font-size:12px;font-weight:600;color:#fff;padding:0 6px;border-radius:4px;white-space:nowrap}
+.box .x{pointer-events:auto;position:absolute;top:-14px;inset-inline-end:-14px;width:30px;height:30px;min-height:0;padding:0;border-radius:50%;border:0;background:var(--danger);color:#fff;font-size:15px;line-height:30px}
+.box.skip{opacity:.35;border-style:dashed}.box.sel{border-width:4px}
+.pieces{display:grid;gap:8px;margin:0;padding:0;list-style:none}
+.pieces li{display:grid;grid-template-columns:72px minmax(0,1fr);gap:6px 12px;background:var(--panel);border-radius:14px;padding:10px;border-inline-start:6px solid var(--c)}
+.pieces li>img{width:72px;height:72px;object-fit:contain;border-radius:8px;background:light-dark(#fff8ec,#1d1712)}
+.pieces .acts{grid-column:1/-1;display:flex;gap:6px;flex-wrap:wrap}
+.pieces small,.muted{color:var(--muted);font-size:14px}
+.dup{display:flex;gap:6px;align-items:center;font-size:13px;color:var(--danger)}
+.dup img{width:34px;height:34px;object-fit:contain;border-radius:6px;background:light-dark(#fff8ec,#1d1712)}
+.chips{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:16px}
+.chips button{min-height:40px;padding:4px 14px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:14px}
+.card{background:var(--panel);border-radius:16px;padding:10px;display:grid;gap:6px;align-content:start}
+.card img{width:100%;aspect-ratio:1;object-fit:contain;border-radius:10px;background:light-dark(#fff8ec,#1d1712)}
+.card .meta{font-size:14px}.card .meta small{display:block;color:var(--muted)}
+.add{display:flex;gap:10px;flex-wrap:wrap;align-items:end;background:var(--panel);border-radius:16px;padding:14px;margin-bottom:18px}
+.add label{display:grid;gap:4px;font-weight:600;font-size:14px}
+.buy{display:grid;gap:10px;margin:0 0 28px;padding:0;list-style:none}
+.buy li{display:grid;grid-template-columns:56px minmax(0,1fr) auto;gap:12px;align-items:center;background:var(--panel);border-radius:16px;padding:12px}
+.swatch{width:56px;height:56px;border-radius:14px;border:1px solid rgb(0 0 0/.2);display:grid;place-items:center;font-size:12px;font-weight:600}
+.buy b{font-size:18px}.buy .n{font-size:28px;font-weight:800;color:var(--navy);text-align:center;line-height:1}.buy .n small{display:block;font-size:12px;font-weight:600;color:var(--muted)}
+.shop{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:28px;align-items:start}
+.auth{position:fixed;inset:0;z-index:20;background:var(--bg);display:grid;place-items:center;padding:20px}
+.auth form{width:min(380px,100%);display:grid;gap:12px;background:var(--panel);border-radius:20px;padding:24px}
+.auth label{display:grid;gap:4px;font-weight:600}
+.auth .err{color:var(--danger);min-height:1.4em;font-size:14px;margin:0}
+.top{display:flex;justify-content:space-between;align-items:start;gap:12px}
+.who{font-size:13px;color:var(--muted);text-align:end}
+.note{font-size:13px;color:var(--muted);margin-top:24px}
+@media(max-width:760px){.today,.split,.shop{grid-template-columns:minmax(0,1fr)}.stage{min-height:300px}}
+@media(prefers-reduced-motion:no-preference){.look figure{animation:rise .45s ease both}.look figure:nth-child(2){animation-delay:.08s}.look figure:nth-child(3){animation-delay:.16s}@keyframes rise{from{opacity:0;transform:translateY(12px)}}}
+</style>
+</head>
+<body>
+<div class="auth" id="auth" hidden>
+  <form id="authForm" novalidate>
+    <h1 style="font-size:36px">دولابي الذكي</h1>
+    <p class="sub" style="margin:0">سجل دخول عشان دولابك يتحفظ على حسابك.</p>
+    <label>الإيميل<input type="email" id="email" autocomplete="email" required dir="ltr"></label>
+    <label>الباسورد<input type="password" id="pass" autocomplete="current-password" minlength="6" required dir="ltr"></label>
+    <p class="err" id="authErr" aria-live="polite"></p>
+    <button class="primary" type="submit" id="authGo">دخول</button>
+    <button type="button" id="authSwitch">معنديش حساب، اعمل حساب جديد</button>
+  </form>
+</div>
+<header class="band" style="padding-bottom:0">
+  <div class="top"><h1>دولابي الذكي</h1><div class="who"><span id="who"></span><br><button class="sm" id="logout" hidden>خروج</button></div></div>
+  <p class="sub">حلّل صور لبس، قول عندك إيه، وكل يوم يقولك تلبس إيه وناقصك تشتري إيه.</p>
+  <nav role="tablist">
+    <button role="tab" aria-selected="true" data-v="today">ألبس إيه النهارده</button>
+    <button role="tab" aria-selected="false" data-v="split">حلّل صور</button>
+    <button role="tab" aria-selected="false" data-v="closet">دولابي <span id="count"></span></button>
+    <button role="tab" aria-selected="false" data-v="shop">ناقصني إيه</button>
+  </nav>
+  <div class="status" id="status" aria-live="polite">بفتح الدولاب...</div>
+</header>
+
+<main class="band">
+  <section class="view on" id="v-today">
+    <div class="today">
+      <div class="panel">
+        <h2>اقتراح اليوم</h2>
+        <label>درجة الحرارة النهارده (°م)<input type="number" id="temp" inputmode="decimal" step="1" value="18"></label>
+        <div class="row"><input id="city" value="نابلس" aria-label="المدينة" style="flex:1 1 140px"><button class="sm" id="getWeather">هات الجو</button></div>
+        <label>ماتكررش قطعة (أو قطعة شبهها) اتلبست في آخر
+          <select id="avoid"><option value="1">يوم</option><option value="2">يومين</option><option value="3" selected>3 أيام</option><option value="5">5 أيام</option><option value="7">أسبوع</option></select>
+        </label>
+        <div class="row">
+          <button class="primary" id="suggest">اقترح عليّ</button>
+          <button id="again" disabled>غيره</button>
+          <button id="wear" disabled>هلبسه</button>
+        </div>
+        <p class="why" id="why"></p>
+      </div>
+      <div class="stage" id="stage"></div>
+    </div>
+  </section>
+
+  <section class="view" id="v-split">
+    <div class="split">
+      <div>
+        <p class="status" id="splitStatus" aria-live="polite" style="font-size:16px;font-weight:600;color:var(--ink);margin:0 0 8px"></p>
+        <label class="drop" id="drop">
+          <input type="file" id="file" accept="image/*" multiple>
+          <span><b>اختار صورة أو صور كتير</b><br><small>صور ليك، صور محلات، صور عجبتك... هحللهم كلهم ورا بعض</small></span>
+        </label>
+        <div id="viewer" hidden>
+          <div class="thumbs" id="thumbs"></div>
+          <div class="canvas" id="canvas"></div>
+          <p class="muted">دوس ✕ على أي مربع عشان تحذفه على طول.</p>
+        </div>
+      </div>
+      <div>
+        <h2>القطع اللي لقيتها</h2>
+        <div class="row" style="margin-bottom:10px">
+          <button class="primary" id="analyze" disabled>حلّل</button>
+          <button id="addBox" disabled>+ قطعة بإيدي</button>
+          <button id="more" hidden>+ صور تانية</button>
+        </div>
+        <div class="row" id="bulk" hidden style="margin-bottom:10px">
+          <button class="sm" id="allHave">كله عندي</button>
+          <button class="sm" id="allNo">كله مش عندي</button>
+          <button class="sm" id="toggleDup"></button>
+        </div>
+        <ul class="pieces" id="pieces"></ul>
+        <div class="row" style="margin-top:14px"><button class="primary" id="savePieces" disabled>احفظ</button><span class="muted" id="saveHint"></span></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="view" id="v-closet">
+    <div class="add">
+      <label>ضيف قطعة لوحدها<input type="file" id="oneFile" accept="image/*"></label>
+      <label>نوعها<select id="oneCat"></select></label>
+      <button class="primary" id="oneSave">ضيف</button>
+    </div>
+    <div class="chips" id="chips"></div>
+    <div class="grid" id="grid"></div>
+  </section>
+
+  <section class="view" id="v-shop">
+    <div class="shop">
+      <div>
+        <h2>الأولى تشتري</h2>
+        <p class="muted" style="margin-top:-6px">مترتبة حسب عدد الأطقم الجديدة اللي كل قطعة هتعملها مع لبسك.</p>
+        <ul class="buy" id="buy"></ul>
+        <div class="row"><button id="askClaude">اسأل Claude رأيه</button></div>
+        <ul class="buy" id="claudeBuy" style="margin-top:14px"></ul>
+        <p class="status" id="shopStatus"></p>
+      </div>
+      <div>
+        <h2>حاجات عجبتك ومش عندك</h2>
+        <div class="grid" id="wish"></div>
+      </div>
+    </div>
+  </section>
+  <p class="note">صورك ودولابك متخزنين على السيرفر في حسابك، وماحدش غيرك يشوفهم. التقسيم بالمربعات تقريبي؛ تقدر تعدّل أي مربع قبل الحفظ. «شبهها» = نفس النوع ولون قريب جداً.</p>
+</main>
+
+<script>
+{
+const CATS={shirt:'قميص',jacket:'جاكت / كنزة',vest:'فيست',pants:'بنطلون',shoes:'جزمة'};
+const CC={shirt:'#3f7fe0',jacket:'#c27a1a',vest:'#9b4fc9',pants:'#2f9a60',shoes:'#d0313f'};
+const PAL={'أبيض':'#f4f4f2','أوف وايت':'#ebe2cf','أسود':'#151515','رمادي فاتح':'#bdbdbd','رمادي':'#7a7a7a','رمادي غامق':'#454545','كحلي':'#1f2d4d','أزرق':'#2f5fb3','أزرق فاتح':'#a9c4ec','سماوي':'#6fc0e0','بيج':'#d8c3a0','جملي':'#b8864f','بني':'#6b4226','بني غامق':'#3d2717','زيتي':'#5b6b47','أخضر':'#2f8a4c','نبيتي':'#6e1f2b','أحمر':'#c0392b','وردي':'#e8a5b8','بنفسجي':'#6c3fa0','بنفسجي فاتح':'#b9a3d9','خردلي':'#c9a227','برتقالي':'#d9762b'};
+const CAND={shirt:['أبيض','أزرق فاتح','بنفسجي فاتح','وردي','زيتي','أسود','رمادي فاتح','سماوي'],pants:['كحلي','بيج','رمادي','أسود','زيتي','بني'],shoes:['بني','أسود','أبيض','جملي'],jacket:['كحلي','رمادي','جملي','أسود','زيتي','نبيتي'],vest:['رمادي','كحلي','بيج']};
+const $=id=>document.getElementById(id);
+function h(tag,props,...kids){const e=document.createElement(tag);for(const k in props||{}){const v=props[k];if(v==null)continue;if(k==='style')e.style.cssText=v;else if(k.startsWith('on'))e.addEventListener(k.slice(2),v);else if(k in e)e[k]=v;else e.setAttribute(k,v)}for(const c of kids.flat())if(c!=null&&c!==false)e.append(c.nodeType?c:String(c));return e}
+const safeImg=s=>typeof s==='string'&&s.startsWith('data:image/')?s:'';
+const okId=s=>typeof s==='string'&&/^[A-Za-z0-9_-]{8,64}$/.test(s);
+const okSid=s=>typeof s==='string'&&/^[0-9a-f]{24}$/.test(s);
+const src=it=>okSid(it.image)?'/img/'+it.image+'?t='+TOKEN:safeImg(it.img||it.crop);
+const srcOf=sid=>okSid(sid)?'/img/'+sid+'?t='+TOKEN:'';
+const okHex=s=>typeof s==='string'&&/^#[0-9a-f]{6}$/i.test(s);
+const col=x=>okHex(x)?x:'#888888';
+const today=()=>new Date().toLocaleDateString('en-CA');
+const newId=()=>'i'+Date.now().toString(36)+Math.random().toString(36).slice(2,7);
+const dot=c=>h('i',{class:'dot',style:'background:'+col(c)});
+
+/* ---------- colour science ---------- */
+function lab(x){x=col(x);let [r,g,b]=[1,3,5].map(i=>parseInt(x.slice(i,i+2),16)/255).map(v=>v>.04045?((v+.055)/1.055)**2.4:v/12.92);
+  let X=(r*.4124+g*.3576+b*.1805)/.95047,Y=r*.2126+g*.7152+b*.0722,Z=(r*.0193+g*.1192+b*.9505)/1.08883;const f=t=>t>.008856?Math.cbrt(t):7.787*t+16/116;
+  [X,Y,Z]=[f(X),f(Y),f(Z)];return [116*Y-16,500*(X-Y),200*(Y-Z)]}
+const dE=(a,b)=>{const p=lab(a),q=lab(b);return Math.hypot(p[0]-q[0],p[1]-q[1],p[2]-q[2])};
+const cname=x=>{let best='',d=1e9;for(const n in PAL){const e=dE(x,PAL[n]);if(e<d){d=e;best=n}}return best};
+function hsv(x){x=col(x);const r=parseInt(x.slice(1,3),16)/255,g=parseInt(x.slice(3,5),16)/255,b=parseInt(x.slice(5,7),16)/255;const mx=Math.max(r,g,b),mn=Math.min(r,g,b),d=mx-mn;let hh=0;if(d){hh=mx===r?((g-b)/d)%6:mx===g?(b-r)/d+2:(r-g)/d+4;hh/=6;if(hh<0)hh+=1}return [hh,mx?d/mx:0,mx]}
+const neutral=x=>{const [,s,v]=hsv(x);return s<.25||v<.25};
+const brown=x=>{const [hh,s,v]=hsv(x);return hh>.03&&hh<.12&&s>.3&&v<.75};
+function pair(a,b){if(neutral(a)||neutral(b))return 2;const [ha,,va]=hsv(a),[hb,,vb]=hsv(b);const d=Math.min(Math.abs(ha-hb),1-Math.abs(ha-hb));if(d<.05)return Math.abs(va-vb)>.2?1:-1;if(d>.42)return .5;if(d>.15&&d<.35)return -1.5;return 1}
+function lookScore(sh,pa,so,la){let s=pair(la?la.color:sh.color,pa.color)+.5*pair(pa.color,so.color);if(la)s+=.7*pair(sh.color,la.color);if(brown(so.color)&&hsv(pa.color)[2]<.2)s-=1;return s}
+/* same kind + same pattern (when known) + nearly the same colour */
+const lookalike=(a,b)=>a.category===b.category&&(!a.pattern||!b.pattern||a.pattern===b.pattern)&&dE(a.color,b.color)<14;
+
+/* ---------- server API ---------- */
+let TOKEN='',items=[],wish=[],worn={};
+try{TOKEN=localStorage.getItem('dolaby-token')||''}catch{}
+const setStatus=t=>{$('status').textContent=t};
+async function api(path,opts={}){
+  const r=await fetch(path,{...opts,headers:{...(opts.body&&!(opts.body instanceof Blob)?{'Content-Type':'application/json'}:{}),...(TOKEN?{Authorization:'Bearer '+TOKEN}:{}),...(opts.headers||{})}});
+  let j={};try{j=await r.json()}catch{}
+  if(r.status===401&&!path.startsWith('/api/login')&&!path.startsWith('/api/register')){logout(true);throw {code:'auth',message:j.error}}
+  if(!r.ok)throw {code:r.status,message:j.error||'حصلت مشكلة.'};
+  return j;
+}
+const post=(p,body)=>api(p,{method:'POST',body:body instanceof Blob?body:JSON.stringify(body)});
+const canvasBlob=(c,q=.9)=>new Promise(r=>c.toBlob(r,'image/jpeg',q));
+async function upload(blob){if(!blob)return null;return (await post('/api/images',blob)).id}
+async function putDoc(it){const saved=await post('/api/items',{kind:it.kind,category:it.category,color:it.color,pattern:it.pattern,desc:it.desc,image:it.image,source:it.source});(saved.kind==='want'?wish:items).push(saved);renderAll();return saved}
+async function removeDoc(it){await api('/api/items/'+it.id,{method:'DELETE'});items=items.filter(i=>i.id!==it.id);wish=wish.filter(i=>i.id!==it.id);renderAll()}
+async function putWorn(){const d=today();await api('/api/worn',{method:'PUT',body:JSON.stringify({day:d,ids:worn[d]||[]})});renderAll()}
+async function loadState(){
+  setStatus('بفتح الدولاب...');
+  try{const s=await api('/api/state');items=s.items||[];wish=s.wish||[];worn=s.worn||{};$('who').textContent=s.email||'';$('logout').hidden=false;
+    setStatus(items.length?'':'الدولاب فاضي. ابدأ من «حلّل صور».');renderAll()}
+  catch(e){if(e.code!=='auth')setStatus('مش قادر أوصل للسيرفر. اتأكد من النت وجرّب تاني.')}
+}
+function logout(silent){if(!silent&&TOKEN)api('/api/logout',{method:'POST'}).catch(()=>{});TOKEN='';try{localStorage.removeItem('dolaby-token')}catch{}items=[];wish=[];worn={};renderAll();$('who').textContent='';$('logout').hidden=true;$('auth').hidden=false}
+$('logout').onclick=()=>logout();
+{let mode='login';
+$('authSwitch').onclick=()=>{mode=mode==='login'?'register':'login';$('authGo').textContent=mode==='login'?'دخول':'اعمل حساب';$('authSwitch').textContent=mode==='login'?'معنديش حساب، اعمل حساب جديد':'عندي حساب، سجل دخول';$('pass').autocomplete=mode==='login'?'current-password':'new-password';$('authErr').textContent=''};
+$('authForm').onsubmit=async e=>{e.preventDefault();$('authGo').disabled=true;$('authErr').textContent='';
+  try{const r=await post('/api/'+mode,{email:$('email').value,password:$('pass').value});TOKEN=r.token;try{localStorage.setItem('dolaby-token',TOKEN)}catch{}$('auth').hidden=true;$('pass').value='';await loadState()}
+  catch(err){$('authErr').textContent=err.message||'حصلت مشكلة.'}
+  $('authGo').disabled=false};}
+function initStore(){if(TOKEN){$('auth').hidden=true;loadState()}else{$('auth').hidden=false;setStatus('')}}
+$('getWeather').onclick=async()=>{const b=$('getWeather');b.disabled=true;try{const w=await api('/api/weather?city='+encodeURIComponent($('city').value.trim()));$('temp').value=w.temp;$('why').textContent=`${w.city}: من ${Math.round(w.min)}° لـ ${Math.round(w.max)}°.`;try{localStorage.setItem('wardrobe-temp',w.temp);localStorage.setItem('dolaby-city',$('city').value)}catch{}}catch(e){$('why').textContent=e.message||'مش قادر أجيب الجو.'}b.disabled=false};
+try{const c=localStorage.getItem('dolaby-city');if(c)$('city').value=c}catch{}
+
+/* ---------- image helpers ---------- */
+function loadImg(file){return new Promise((ok,no)=>{const i=new Image();i.onload=()=>ok(i);i.onerror=no;i.src=URL.createObjectURL(file)})}
+function cropCanvas(img,box,max=420,pad=.03){
+  const W=img.naturalWidth,H=img.naturalHeight;let [x1,y1,x2,y2]=box.map(v=>v/1000);
+  const px=(x2-x1)*pad,py=(y2-y1)*pad;x1=Math.max(0,x1-px);y1=Math.max(0,y1-py);x2=Math.min(1,x2+px);y2=Math.min(1,y2+py);
+  const sw=Math.max(1,(x2-x1)*W),sh=Math.max(1,(y2-y1)*H),k=Math.min(1,max/Math.max(sw,sh));
+  const c=document.createElement('canvas');c.width=Math.max(1,Math.round(sw*k));c.height=Math.max(1,Math.round(sh*k));
+  c.getContext('2d').drawImage(img,x1*W,y1*H,sw,sh,0,0,c.width,c.height);return c}
+function domColor(c){
+  const w=c.width,hh=c.height,d=c.getContext('2d').getImageData(Math.floor(w*.25),Math.floor(hh*.25),Math.max(1,Math.floor(w*.5)),Math.max(1,Math.floor(hh*.5))).data;
+  const px=[];for(let i=0;i<d.length;i+=16)px.push([d[i],d[i+1],d[i+2]]);
+  px.sort((a,b)=>(a[0]+a[1]+a[2])-(b[0]+b[1]+b[2]));const s=px.slice(Math.floor(px.length*.1),Math.ceil(px.length*.9));const u=s.length?s:px;
+  return '#'+[0,1,2].map(j=>Math.round(u.reduce((t,p)=>t+p[j],0)/Math.max(1,u.length)).toString(16).padStart(2,'0')).join('')}
+function toBlob(img,max=1280){const k=Math.min(1,max/Math.max(img.naturalWidth,img.naturalHeight));const c=document.createElement('canvas');c.width=Math.round(img.naturalWidth*k);c.height=Math.round(img.naturalHeight*k);c.getContext('2d').drawImage(img,0,0,c.width,c.height);return new Promise(r=>c.toBlob(r,'image/jpeg',.88))}
+const errMsg=e=>e?.message?e.message:e?.code==='not_granted'?'لازم توافق على استخدام Claude عشان ده يشتغل.':e?.code==='rate_limited'?'طلبات كتير؛ استنى دقيقة وجرّب تاني.':'حصلت مشكلة، جرّب تاني.';
+const parseJSON=t=>{const m=(t||'').match(/\{[\s\S]*\}/);return m?JSON.parse(m[0]):{}};
+
+/* ---------- today ---------- */
+let current=null,lastKey='';
+function recentWorn(days){const cut=Date.now()-days*864e5,ids=new Set();for(const d in worn)if(new Date(d).getTime()>cut)for(const id of worn[d]||[])ids.add(id);return items.filter(i=>ids.has(i.id))}
+function byCat(list){const by={};for(const it of list)(by[it.category]??=[]).push(it);return by}
+function suggest(){
+  const by=byCat(items),miss=['shirt','pants','shoes'].filter(c=>!by[c]?.length);
+  if(miss.length){current=null;renderStage(miss);return}
+  const t=parseFloat($('temp').value);let layer=null,why;
+  if(isNaN(t))why='اكتب درجة الحرارة عشان أعرف محتاج طبقة ولا لأ.';
+  else if(t<14){layer='jacket';why=`الجو برد (${t}°)، فلازم جاكت أو كنزة.`}
+  else if(t<20){layer=Math.random()<.5?'vest':'jacket';why=`الجو لطيف (${t}°)، طبقة خفيفة تكفي.`}
+  else why=`الجو دافي (${t}°)، قميص بس.`;
+  if(layer&&!by[layer]?.length)layer=by.jacket?.length?'jacket':by.vest?.length?'vest':null;
+  const rec=recentWorn(+$('avoid').value),isRec=x=>x&&rec.some(r=>r.id===x.id||lookalike(r,x));
+  let best=null;
+  for(const sh of by.shirt)for(const pa of by.pants)for(const so of by.shoes)for(const la of layer?by[layer]:[null]){
+    let s=lookScore(sh,pa,so,la)-2.2*[sh,pa,so,la].filter(isRec).length;
+    const key=[sh,pa,so,la].map(x=>x?.id).join();if(key===lastKey)s-=3;
+    s+=Math.random()*.8;if(!best||s>best.s)best={s,sh,pa,so,la,key};
+  }
+  lastKey=best.key;current=best;
+  const reused=[best.sh,best.pa,best.so,best.la].filter(isRec).length;
+  $('why').textContent=why+(reused?' (فيه قطعة شبه حاجة لبستها قريب؛ دولابك محتاج تنويع، شوف «ناقصني إيه»)':'');renderStage();
+}
+function fig(it,label){return h('figure',{},h('img',{src:src(it),alt:label}),h('figcaption',{},h('b',{},label),h('span',{},dot(it.color),cname(it.color)),it.desc?h('small',{class:'muted'},it.desc):null))}
+function renderStage(miss){
+  const st=$('stage');st.replaceChildren();$('again').disabled=$('wear').disabled=!current;
+  if(miss){st.append(h('div',{class:'empty'},h('b',{},'ناقص قطع'),'عشان أقترح محتاج على الأقل: '+miss.map(c=>CATS[c]).join('، ')+'.',h('br'),h('button',{class:'primary',style:'margin-top:12px',onclick:()=>show('split')},'حلّل صور')));return}
+  if(!current){st.append(h('div',{class:'empty'},h('b',{},items.length?'جاهز':'الدولاب فاضي'),items.length?'دوس «اقترح عليّ» وأنا أختارلك من دولابك.':'ضيف لبسك الأول من «حلّل صور».'));return}
+  const {sh,pa,so,la}=current,look=h('div',{class:'look'});
+  look.append(la?h('div',{class:'pair'},fig(la,CATS[la.category]),fig(sh,'قميص تحته')):fig(sh,CATS.shirt),fig(pa,CATS.pants),fig(so,CATS.shoes));st.append(look);
+}
+$('suggest').onclick=suggest;$('again').onclick=suggest;
+$('wear').onclick=async()=>{if(!current)return;worn[today()]=[current.sh,current.pa,current.so,current.la].filter(Boolean).map(x=>x.id);$('wear').disabled=true;
+  try{await putWorn();$('why').textContent='اتسجل. مش هقترح القطع دي ولا اللي شبهها الأيام الجاية.'}catch{$('why').textContent='ماعرفتش أسجل، جرّب تاني.';$('wear').disabled=false}};
+try{const t=localStorage.getItem('wardrobe-temp');if(t)$('temp').value=t}catch{}
+$('temp').onchange=()=>{try{localStorage.setItem('wardrobe-temp',$('temp').value)}catch{}};
+
+/* ---------- analyse many photos ---------- */
+let S={imgs:[],pieces:[],cur:0,edit:null,showDup:false,busy:false};
+const sstat=t=>{$('splitStatus').textContent=t};
+async function addFiles(files){
+  for(const f of files){try{S.imgs.push({img:await loadImg(f),state:'new'})}catch{}}
+  if(!S.imgs.length){sstat('الصور دي مش راضية تفتح.');return}
+  $('drop').hidden=true;$('viewer').hidden=false;$('more').hidden=false;
+  renderSplit();runAnalyze();
+}
+$('file').onchange=e=>{addFiles([...e.target.files]);e.target.value=''};
+$('more').onclick=()=>$('file').click();
+function markDups(){
+  const kept=[];
+  for(const p of S.pieces){
+    const pool=[...items.map(x=>({x,src:'في دولابك'})),...wish.map(x=>({x,src:'في قايمة اللي عجبك'})),...kept.map(x=>({x,src:'في صورة تانية هنا'}))];
+    const hit=pool.find(o=>lookalike(p,o.x));p.dup=hit?{img:hit.x.crop||hit.x.image,src:hit.src}:null;
+    if(p.dup&&!p.decision)p.decision='skip';if(!p.dup&&p.decision==='skip')p.decision=null;
+    if(p.decision!=='skip')kept.push(p);
+  }
+}
+function refreshPiece(p){const im=S.imgs[p.imgIdx].img,c=cropCanvas(im,p.box);p.crop=c.toDataURL('image/jpeg',.85);if(!p.claudeColor)p.color=domColor(cropCanvas(im,p.box,120))}
+const PROMPT=`You detect clothing in a photo. List every visible clothing piece of ONLY these types:
+- shirt: shirts, t-shirts, polos (if mostly hidden under a sweater/jacket, box only its visible part)
+- jacket: jackets, coats, sweaters, pullovers, cardigans, hoodies (any outer top layer with sleeves), including one carried in the hand
+- vest: sleeveless vests / gilets
+- pants: trousers, jeans, chinos, shorts
+- shoes: ONE box covering both shoes of the same person
+Return ONLY JSON, no prose: {"items":[{"category":"shirt|jacket|vest|pants|shoes","person":1,"box":[x1,y1,x2,y2],"color_hex":"#rrggbb","pattern":"solid|striped|checked|printed|textured","desc":"وصف قصير بالعامية المصرية، مثلاً: قميص لبني مقلم"}]}
+box = tight box in normalized 0-1000 coordinates (x across width, y down height). person numbered left to right. color_hex = the garment's main color.`;
+async function callVision(blob){return (await post('/api/analyze',blob)).items||[]}
+const showErr=e=>e?.message||'التحليل فشل.';
+$('analyze').onclick=()=>runAnalyze();
+async function runAnalyze(){
+  if(S.busy)return;
+  S.busy=true;renderSplit();const todo=S.imgs.map((m,i)=>i).filter(i=>S.imgs[i].state!=='done');let n=0;
+  for(const i of todo){
+    n++;sstat(`بحلل صورة ${n} من ${todo.length}...`);S.cur=i;S.imgs[i].state='busy';renderSplit();
+    try{
+      const got=(await callVision(await toBlob(S.imgs[i].img))).filter(x=>CATS[x?.category]&&Array.isArray(x.box)&&x.box.length===4);
+      got.sort((a,b)=>(+a.person||0)-(+b.person||0));
+      for(const x of got){const b=x.box.map(Number).map(v=>Math.min(1000,Math.max(0,v||0)));const box=[Math.min(b[0],b[2]),Math.min(b[1],b[3]),Math.max(b[0],b[2]),Math.max(b[1],b[3])];
+        if(box[2]-box[0]<8||box[3]-box[1]<8)continue;
+        const p={id:newId(),imgIdx:i,category:x.category,box,pattern:['solid','striped','checked','printed','textured'].includes(x.pattern)?x.pattern:'',desc:String(x.desc||'').slice(0,60),claudeColor:okHex(x.color_hex),color:okHex(x.color_hex)?x.color_hex.toLowerCase():'',decision:null};
+        refreshPiece(p);S.pieces.push(p)}
+      S.imgs[i].state='done';
+    }catch(e){S.imgs[i].state='fail';S.lastErr=showErr(e);if(e?.code===429||e?.code==='auth'||e?.code===503){sstat(S.lastErr);break}}
+    markDups();renderSplit();
+  }
+  {const f=S.pieces.find(p=>p.decision!=='skip');if(f)S.cur=f.imgIdx}
+  S.busy=false;const hid=S.pieces.filter(p=>p.decision==='skip').length,fails=S.imgs.filter(m=>m.state==='fail').length;
+  if(fails&&!S.pieces.length){sstat((S.lastErr||'التحليل فشل.')+' دوس «حلّل» تاني.');renderSplit();return}
+  if(!S.pieces.length){sstat('Claude مالقاش قطع لبس واضحة في الصورة. جرّب صورة أوضح أو «+ قطعة بإيدي».');renderSplit();return}
+  sstat(`خلصت: ${S.pieces.length-hid} قطعة جديدة${hid?`، و${hid} موجودين عندك أصلاً فخبيتهم`:''}${fails?`. ${fails} صورة ماتحللتش، دوس «حلّل» تاني`:''}. قول على كل قطعة عندك ولا لأ.`);renderSplit();
+};
+$('addBox').onclick=()=>{const p={id:newId(),imgIdx:S.cur,category:'shirt',box:[300,300,700,700],pattern:'',desc:'',color:'',decision:null};refreshPiece(p);S.pieces.push(p);S.edit=p.id;sstat('اختار النوع واسحب على الصورة عشان ترسم المربع.');renderSplit()};
+function delPiece(p){S.pieces=S.pieces.filter(x=>x!==p);if(S.edit===p.id)S.edit=null;markDups();renderSplit()}
+function renderSplit(){
+  const th=$('thumbs');th.replaceChildren(...S.imgs.map((m,i)=>h('button',{'aria-pressed':i===S.cur,'aria-label':'صورة '+(i+1),onclick:()=>{S.cur=i;S.edit=null;renderSplit()}},h('img',{src:m.img.src,alt:''}),h('small',{},m.state==='done'?S.pieces.filter(p=>p.imgIdx===i&&p.decision!=='skip').length+' قطعة':m.state==='busy'?'...':m.state==='fail'?'فشل':'—'))));
+  th.hidden=S.imgs.length<2;
+  const cv=$('canvas');cv.replaceChildren();const im=S.imgs[S.cur];
+  if(im){cv.append(h('img',{src:im.img.src,alt:'الصورة',draggable:false}));
+    for(const p of S.pieces.filter(p=>p.imgIdx===S.cur)){const [x1,y1,x2,y2]=p.box,hidden=p.decision==='skip'&&!S.showDup;
+      cv.append(h('div',{class:'box'+(p.decision==='skip'?' skip':'')+(S.edit===p.id?' sel':''),'data-id':p.id,style:`left:${x1/10}%;top:${y1/10}%;width:${(x2-x1)/10}%;height:${(y2-y1)/10}%;border-color:${CC[p.category]}`},
+        h('span',{style:'background:'+CC[p.category]},CATS[p.category]+(p.decision==='skip'?' · عندك':'')),hidden?null:h('button',{class:'x','aria-label':'احذف '+CATS[p.category],onclick:()=>delPiece(p)},'✕')))}}
+  cv.classList.toggle('drawing',S.edit!==null);
+  const vis=S.pieces.filter(p=>p.decision!=='skip'||S.showDup),hid=S.pieces.length-S.pieces.filter(p=>p.decision!=='skip').length;
+  $('bulk').hidden=!S.pieces.length;$('toggleDup').hidden=!hid;$('toggleDup').textContent=S.showDup?'خبّي المكرر':`اعرض ${hid} مكرر`;
+  const ul=$('pieces');ul.replaceChildren();
+  for(const p of vis){
+    const setD=d=>()=>{p.decision=p.decision===d?null:d;renderSplit()};
+    ul.append(h('li',{style:'--c:'+CC[p.category]},h('img',{src:safeImg(p.crop),alt:''}),
+      h('div',{},h('div',{class:'row'},h('select',{'aria-label':'نوع القطعة',onchange:e=>{p.category=e.target.value;markDups();renderSplit()}},...Object.keys(CATS).map(c=>h('option',{value:c,selected:c===p.category},CATS[c])))),
+        h('div',{class:'muted'},dot(p.color),cname(p.color),p.desc?' · '+p.desc:''),
+        p.dup?h('div',{class:'dup'},h('img',{src:safeImg(p.dup.img)||srcOf(p.dup.img),alt:''}),'شبهها موجودة '+p.dup.src):null),
+      h('div',{class:'acts'},
+        h('button',{class:'sm have','aria-pressed':p.decision==='have',onclick:setD('have')},'عندي'),
+        h('button',{class:'sm','aria-pressed':p.decision==='no',onclick:setD('no')},'مش عندي'),
+        h('button',{class:'sm',onclick:()=>{S.cur=p.imgIdx;S.edit=S.edit===p.id?null:p.id;sstat(S.edit?'اسحب على الصورة عشان ترسم المربع من جديد.':'');renderSplit()}},S.edit===p.id?'خلصت':'عدّل المربع'),
+        h('button',{class:'sm danger',onclick:()=>delPiece(p)},'احذف'))))}
+  const nh=S.pieces.filter(p=>p.decision==='have').length,nn=S.pieces.filter(p=>p.decision==='no').length;
+  $('savePieces').disabled=!(nh+nn)||S.busy;$('saveHint').textContent=nh+nn?`${nh} للدولاب، ${nn} لقايمة اللي عجبك`:'';
+  $('analyze').disabled=S.busy||!S.imgs.some(m=>m.state!=='done');$('addBox').disabled=S.busy||!S.imgs.length;
+}
+$('allHave').onclick=()=>{for(const p of S.pieces)if(p.decision!=='skip')p.decision='have';renderSplit()};
+$('allNo').onclick=()=>{for(const p of S.pieces)if(p.decision!=='skip')p.decision='no';renderSplit()};
+$('toggleDup').onclick=()=>{S.showDup=!S.showDup;renderSplit()};
+{let start=null;const cv=$('canvas');
+const pt=e=>{const r=cv.getBoundingClientRect();return [Math.min(1000,Math.max(0,(e.clientX-r.left)/r.width*1000)),Math.min(1000,Math.max(0,(e.clientY-r.top)/r.height*1000))]};
+const cur=()=>S.pieces.find(p=>p.id===S.edit);
+cv.addEventListener('pointerdown',e=>{if(!cur()||e.target.closest('.x'))return;e.preventDefault();start=pt(e);cv.setPointerCapture(e.pointerId)});
+cv.addEventListener('pointermove',e=>{if(!start)return;const p=pt(e),c=cur();c.box=[Math.min(start[0],p[0]),Math.min(start[1],p[1]),Math.max(start[0],p[0]),Math.max(start[1],p[1])];const b=cv.querySelector(`.box[data-id="${c.id}"]`),[x1,y1,x2,y2]=c.box;if(b)Object.assign(b.style,{left:x1/10+'%',top:y1/10+'%',width:(x2-x1)/10+'%',height:(y2-y1)/10+'%'})});
+cv.addEventListener('pointerup',()=>{if(!start)return;start=null;const c=cur();if(c.box[2]-c.box[0]<15||c.box[3]-c.box[1]<15){sstat('المربع صغير قوي، ارسمه تاني.');return}c.claudeColor=false;refreshPiece(c);markDups();renderSplit()});}
+$('savePieces').onclick=async()=>{
+  const sel=S.pieces.filter(p=>p.decision==='have'||p.decision==='no');S.busy=true;renderSplit();let n=0;
+  for(const p of sel){try{
+    const m=S.imgs[p.imgIdx];if(!m.assetId){sstat('برفع الصورة الأصلية...');m.assetId=await upload(await toBlob(m.img,2400))}
+    const image=await upload(await canvasBlob(cropCanvas(m.img,p.box,1400)));
+    await putDoc({kind:p.decision==='have'?'item':'want',category:p.category,color:col(p.color),pattern:p.pattern,desc:p.desc,image,source:m.assetId});n++;S.pieces=S.pieces.filter(x=>x!==p);sstat(`بحفظ... ${n}/${sel.length}`)}
+    catch(e){sstat(e?.message||'حصلت مشكلة وأنا بحفظ، جرّب تاني.');break}}
+  S.busy=false;
+  if(!S.pieces.some(p=>p.decision!=='skip')&&S.imgs.every(m=>m.state==='done')){S={imgs:[],pieces:[],cur:0,edit:null,showDup:false,busy:false};$('drop').hidden=false;$('viewer').hidden=true;$('more').hidden=true}
+  else markDups();
+  sstat(`اتحفظ ${n} قطعة.`);renderSplit();
+};
+
+/* ---------- closet ---------- */
+let filter='all';
+$('oneCat').append(...Object.keys(CATS).map(c=>h('option',{value:c},CATS[c])));
+$('oneSave').onclick=async()=>{const f=$('oneFile').files[0];if(!f){setStatus('اختار صورة القطعة الأول.');return}
+  try{const img=await loadImg(f),c=cropCanvas(img,[0,0,1000,1000],260,0),it={id:newId(),kind:'item',category:$('oneCat').value,color:domColor(c),pattern:'',desc:'',img:c.toDataURL('image/jpeg',.8),added:today()};
+    const d=items.find(x=>lookalike(it,x));if(d&&$('oneSave').dataset.force!=='1'){$('oneSave').dataset.force='1';$('oneSave').textContent='ضيفها برضه';setStatus('عندك قطعة شبهها بالظبط في الدولاب. لو متأكد إنها مختلفة دوس «ضيفها برضه».');return}
+    setStatus('بحفظ الصورة...');it.image=await upload(await canvasBlob(cropCanvas(img,[0,0,1000,1000],1600,0)));delete it.img;await putDoc(it);$('oneFile').value='';setStatus('اتضافت.')}catch{setStatus('ماعرفتش أضيفها، جرّب صورة تانية.')}
+  $('oneSave').dataset.force='';$('oneSave').textContent='ضيف'};
+$('oneFile').onchange=()=>{$('oneSave').dataset.force='';$('oneSave').textContent='ضيف'};
+function lastWorn(){const m={};for(const d of Object.keys(worn).sort())for(const id of worn[d]||[])m[id]=d;return m}
+function delBtn(it,label='امسح'){let armed=false;const b=h('button',{class:'sm danger',onclick:async()=>{if(!armed){armed=true;b.textContent='متأكد؟';setTimeout(()=>{armed=false;b.textContent=label},3000);return}b.disabled=true;try{await removeDoc(it)}catch{b.disabled=false}}},label);return b}
+function card(it,extra){return h('div',{class:'card'},h('img',{src:src(it),alt:CATS[it.category]||'',loading:'lazy'}),h('div',{class:'meta'},dot(it.color),(CATS[it.category]||'')+' '+cname(it.color),it.desc?h('small',{},it.desc):null,...extra))}
+function renderCloset(){
+  const counts={};for(const it of items)counts[it.category]=(counts[it.category]||0)+1;
+  $('count').textContent=items.length?`(${items.length})`:'';
+  $('chips').replaceChildren(h('button',{'aria-pressed':filter==='all',onclick:()=>{filter='all';renderCloset()}},`الكل ${items.length}`),...Object.keys(CATS).map(c=>h('button',{'aria-pressed':filter===c,onclick:()=>{filter=c;renderCloset()}},`${CATS[c]} ${counts[c]||0}`)));
+  const lw=lastWorn(),g=$('grid');g.replaceChildren();const list=items.filter(i=>filter==='all'||i.category===filter);
+  if(!list.length){g.append(h('p',{class:'empty',style:'grid-column:1/-1'},'مافيش قطع هنا لسه.'));return}
+  for(const it of list){const twin=items.find(x=>x.id!==it.id&&lookalike(it,x));
+    g.append(card(it,[h('small',{},lw[it.id]?'آخر لبسة: '+lw[it.id]:'ماتلبستش لسه'),twin?h('small',{style:'color:var(--danger)'},'شكلها مكررة مع قطعة تانية'):null,okSid(it.source)?h('a',{href:srcOf(it.source),target:'_blank',rel:'noopener',style:'font-size:14px;color:var(--navy)'},'الصورة الأصلية'):null,h('div',{style:'margin-top:6px'},delBtn(it))]))}
+}
+
+/* ---------- shopping ---------- */
+function shoppingList(){
+  const by=byCat(items),res=[];
+  for(const cat in CAND)for(const name of CAND[cat]){
+    const cand={category:cat,color:PAL[name],pattern:''};
+    if((by[cat]||[]).some(x=>dE(x.color,cand.color)<16))continue;
+    const pick=c=>c===cat?[cand]:(by[c]||[]);let n=0;
+    const layers=cat==='jacket'||cat==='vest'?[cand]:[null,...(by.jacket||[]),...(by.vest||[])];
+    for(const sh of pick('shirt'))for(const pa of pick('pants'))for(const so of pick('shoes'))for(const la of layers)if(lookScore(sh,pa,so,la)>=2.5)n++;
+    const empty=!(by[cat]||[]).length,liked=wish.some(w=>w.category===cat&&dE(w.color,cand.color)<16);
+    res.push({cat,name,hex:cand.color,n,empty,liked,score:n+(empty?(cat==='vest'?2:12):0)+(liked?4:0)});
+  }
+  res.sort((a,b)=>b.score-a.score);const per={};return res.filter(r=>(per[r.cat]=(per[r.cat]||0)+1)<=2).slice(0,6);
+}
+function buyRow(hex,title,why,num){return h('li',{},h('div',{class:'swatch',style:'background:'+col(hex)}),h('div',{},h('b',{},title),h('div',{class:'muted'},why)),num==null?h('span'):h('div',{class:'n'},num,h('small',{},'طقم جديد')))}
+function renderShop(){
+  const ul=$('buy');ul.replaceChildren();
+  if(!items.length){ul.append(h('li',{style:'grid-template-columns:1fr'},h('span',{class:'muted'},'ضيف لبسك الأول عشان أعرف ناقصك إيه.')))}
+  else for(const r of shoppingList())ul.append(buyRow(r.hex,`${CATS[r.cat].split(' /')[0]} ${r.name}`,[r.empty?`ماعندكش ${CATS[r.cat]} خالص`:'',r.n?`يتلبس مع ${r.n} تركيبة من لبسك`:'لسه مش هيركب على حاجة عندك',r.liked?'وعجبك في صورة قبل كده':''].filter(Boolean).join(' · '),r.n));
+  const w=$('wish');w.replaceChildren();
+  if(!wish.length)w.append(h('p',{class:'empty',style:'grid-column:1/-1'},'لما تقول «مش عندي» على قطعة في التحليل، هتظهر هنا.'));
+  for(const it of wish)w.append(card(it,[h('div',{class:'row',style:'margin-top:6px'},h('button',{class:'sm have',onclick:async e=>{e.currentTarget.disabled=true;try{const r=await api('/api/items/'+it.id,{method:'PATCH',body:JSON.stringify({kind:'item'})});wish=wish.filter(x=>x.id!==it.id);items.push(r);renderAll()}catch{e.currentTarget&&(e.currentTarget.disabled=false)}}},'اشتريتها'),delBtn(it,'شيلها'))]));
+}
+$('askClaude').onclick=async()=>{
+  const btn=$('askClaude');btn.disabled=true;$('shopStatus').textContent='Claude بيبص على دولابك...';
+  const inv=items.map(i=>`- ${CATS[i.category]}: ${cname(i.color)}${i.pattern?' ('+i.pattern+')':''}${i.desc?' — '+i.desc:''}`).join('\n')||'(فاضي)';
+  const liked=wish.map(i=>`- ${CATS[i.category]}: ${cname(i.color)}${i.desc?' — '+i.desc:''}`).join('\n')||'(مفيش)';
+  try{
+    const got=((await post('/api/advice',{inventory:inv,liked})).items||[]).filter(x=>CATS[x?.category]).slice(0,6);
+    const ul=$('claudeBuy');ul.replaceChildren(...got.map(x=>buyRow(PAL[x.color_name]||'#888888',String(x.title||CATS[x.category]).slice(0,60),String(x.why||'').slice(0,160),null)));
+    $('shopStatus').textContent=got.length?'':'مارجعش اقتراحات، جرّب تاني.';ul.prepend(h('li',{style:'grid-template-columns:1fr;background:none;padding:0'},h('b',{},'رأي Claude')));
+  }catch(e){$('shopStatus').textContent=errMsg(e)}
+  btn.disabled=false;
+};
+
+/* ---------- tabs ---------- */
+function show(v){for(const b of document.querySelectorAll('nav button'))b.setAttribute('aria-selected',b.dataset.v===v);for(const s of document.querySelectorAll('.view'))s.classList.toggle('on',s.id==='v-'+v)}
+for(const b of document.querySelectorAll('nav button'))b.onclick=()=>show(b.dataset.v);
+function renderAll(){renderCloset();renderShop();if(current&&!items.some(i=>i.id===current.sh.id))current=null;renderStage()}
+renderSplit();initStore();
+if('serviceWorker' in navigator)navigator.serviceWorker.register('/sw.js').catch(()=>{});
+}
+</script>
+</body>
+</html>

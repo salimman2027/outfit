@@ -1,0 +1,487 @@
+// دولابي الذكي — سيرفر ASP.NET Core (.NET 8) على SQL Server
+// نفس الـ API بتاع نسخة Node بالظبط، فالواجهة (wwwroot) وتطبيق الأندرويد مش محتاجين أي تغيير.
+using System.Collections.Concurrent;
+using System.Net.Http.Json;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using Microsoft.AspNetCore.Http.Features;
+using Microsoft.AspNetCore.StaticFiles;
+using Microsoft.Data.SqlClient;
+
+var builder = WebApplication.CreateBuilder(args);
+builder.Services.Configure<IISServerOptions>(o => o.MaxRequestBodySize = 20 * 1024 * 1024);
+builder.Services.Configure<FormOptions>(o => o.MultipartBodyLengthLimit = 20 * 1024 * 1024);
+var app = builder.Build();
+
+var cfg = app.Configuration;
+App.ConnStr = cfg.GetConnectionString("Default") ?? "";
+if (string.IsNullOrWhiteSpace(App.ConnStr))
+    throw new Exception("ConnectionStrings:Default فاضي. ارفع appsettings.Production.json على الاستضافة (شوف README).");
+App.ApiKey = cfg["Anthropic:ApiKey"] ?? "";
+App.Model = cfg["Anthropic:Model"] ?? "claude-sonnet-5-5";
+App.Daily = int.TryParse(cfg["DailyAnalyses"], out var dl) ? dl : 40;
+App.AllowSignup = cfg["AllowSignup"] != "false";
+App.Mock = cfg["MockAi"] == "true";
+App.ImagesDir = Path.Combine(app.Environment.ContentRootPath, cfg["ImagesDir"] ?? Path.Combine("App_Data", "images"));
+Directory.CreateDirectory(App.ImagesDir);
+await Db.EnsureSchema();
+
+// ---------- أخطاء وهيدرز ----------
+app.Use(async (ctx, next) =>
+{
+    ctx.Response.Headers["X-Content-Type-Options"] = "nosniff";
+    ctx.Response.Headers["Referrer-Policy"] = "no-referrer";
+    try { await next(); }
+    catch (ApiError e) { if (!ctx.Response.HasStarted) await Results.Json(new { error = e.Message }, statusCode: e.Status).ExecuteAsync(ctx); }
+    catch (BadHttpRequestException e) { if (!ctx.Response.HasStarted) await Results.Json(new { error = e.StatusCode == 413 ? "الملف كبير قوي." : "بيانات غلط." }, statusCode: e.StatusCode).ExecuteAsync(ctx); }
+    catch (Exception e)
+    {
+        app.Logger.LogError(e, "unhandled");
+        if (!ctx.Response.HasStarted) await Results.Json(new { error = "حصلت مشكلة في السيرفر." }, statusCode: 500).ExecuteAsync(ctx);
+    }
+});
+
+// ---------- الواجهة ----------
+var types = new FileExtensionContentTypeProvider();
+types.Mappings[".webmanifest"] = "application/manifest+json";
+app.UseDefaultFiles();
+app.UseStaticFiles(new StaticFileOptions
+{
+    ContentTypeProvider = types,
+    OnPrepareResponse = c =>
+    {
+        var n = c.File.Name;
+        c.Context.Response.Headers["Cache-Control"] = n.EndsWith(".html") || n == "sw.js" ? "no-cache" : "public, max-age=86400";
+    }
+});
+
+// ---------- الحساب ----------
+app.MapPost("/api/register", (HttpContext ctx, AuthReq b) => Auth(ctx, b, true));
+app.MapPost("/api/login", (HttpContext ctx, AuthReq b) => Auth(ctx, b, false));
+
+async Task<IResult> Auth(HttpContext ctx, AuthReq b, bool register)
+{
+    if (App.Limited("auth:" + ctx.Connection.RemoteIpAddress, 20, TimeSpan.FromMinutes(10)))
+        return Err(429, "محاولات كتير، استنى شوية.");
+    var email = (b.Email ?? "").Trim().ToLowerInvariant();
+    var pass = b.Password ?? "";
+    if (email.Length > 200 || !Regex.IsMatch(email, @"^[^\s@]+@[^\s@]+\.[^\s@]+$") || pass.Length < 6 || pass.Length > 200)
+        return Err(400, "إيميل صحيح وباسورد 6 حروف على الأقل.");
+    await using var c = await Db.Open();
+    string? uid = null, stored = null;
+    await using (var r = await Db.Cmd(c, "SELECT id, pass FROM dl_users WHERE email=@e", ("@e", email)).ExecuteReaderAsync())
+        if (await r.ReadAsync()) { uid = r.GetString(0); stored = r.GetString(1); }
+    if (register)
+    {
+        if (!App.AllowSignup) return Err(403, "التسجيل مقفول.");
+        if (uid != null) return Err(409, "الإيميل ده متسجل قبل كده.");
+        uid = App.NewId();
+        try
+        {
+            await Db.Cmd(c, "INSERT INTO dl_users(id,email,pass,created) VALUES(@i,@e,@p,SYSUTCDATETIME())",
+                ("@i", uid), ("@e", email), ("@p", Pw.Hash(pass))).ExecuteNonQueryAsync();
+        }
+        catch (SqlException e) when (e.Number is 2627 or 2601) { return Err(409, "الإيميل ده متسجل قبل كده."); }
+    }
+    else if (uid == null || stored == null || !Pw.Check(pass, stored)) return Err(401, "الإيميل أو الباسورد غلط.");
+    var token = App.NewId(32);
+    await Db.Cmd(c, "INSERT INTO dl_sessions(token,user_id,created) VALUES(@t,@u,SYSUTCDATETIME())", ("@t", token), ("@u", uid)).ExecuteNonQueryAsync();
+    return Results.Json(new { token, email });
+}
+
+app.MapPost("/api/logout", async (HttpContext ctx) =>
+{
+    var t = App.TokenOf(ctx);
+    if (t != null) { await using var c = await Db.Open(); await Db.Cmd(c, "DELETE FROM dl_sessions WHERE token=@t", ("@t", t)).ExecuteNonQueryAsync(); }
+    return Results.Json(new { ok = true });
+});
+
+// ---------- الدولاب ----------
+app.MapGet("/api/state", async (HttpContext ctx) =>
+{
+    var uid = await App.RequireUser(ctx);
+    await using var c = await Db.Open();
+    var email = (string?)await Db.Cmd(c, "SELECT email FROM dl_users WHERE id=@u", ("@u", uid)).ExecuteScalarAsync();
+    var items = new List<object>(); var wish = new List<object>();
+    await using (var r = await Db.Cmd(c, $"SELECT {Db.ItemCols} FROM dl_items WHERE user_id=@u ORDER BY added, seq", ("@u", uid)).ExecuteReaderAsync())
+        while (await r.ReadAsync()) { var it = Db.ReadItem(r); (it.kind == "want" ? wish : items).Add(it); }
+    var worn = new Dictionary<string, string[]>();
+    await using (var r = await Db.Cmd(c, "SELECT day, ids FROM dl_worn WHERE user_id=@u", ("@u", uid)).ExecuteReaderAsync())
+        while (await r.ReadAsync()) worn[r.GetString(0)] = JsonSerializer.Deserialize<string[]>(r.GetString(1)) ?? Array.Empty<string>();
+    return Results.Json(new { email, items, wish, worn });
+});
+
+app.MapPost("/api/images", async (HttpContext ctx) =>
+{
+    var uid = await App.RequireUser(ctx);
+    var buf = await App.ReadBody(ctx, App.MaxImg);
+    var mime = App.ImageMime(buf) ?? throw new ApiError(415, "الملف مش صورة.");
+    var id = App.NewId();
+    var file = id + (mime == "image/png" ? ".png" : mime == "image/webp" ? ".webp" : ".jpg");
+    await File.WriteAllBytesAsync(Path.Combine(App.ImagesDir, file), buf);
+    await using var c = await Db.Open();
+    await Db.Cmd(c, "INSERT INTO dl_images(id,user_id,[file],created) VALUES(@i,@u,@f,SYSUTCDATETIME())", ("@i", id), ("@u", uid), ("@f", file)).ExecuteNonQueryAsync();
+    return Results.Json(new { id });
+});
+
+app.MapGet("/img/{id}", async (HttpContext ctx, string id) =>
+{
+    if (!App.IsId(id)) return Results.NotFound();
+    var uid = await App.UserOf(ctx);
+    if (uid == null) return Results.NotFound();
+    await using var c = await Db.Open();
+    var file = (string?)await Db.Cmd(c, "SELECT [file] FROM dl_images WHERE id=@i AND user_id=@u", ("@i", id), ("@u", uid)).ExecuteScalarAsync();
+    var path = file == null ? null : Path.Combine(App.ImagesDir, file);
+    if (path == null || !File.Exists(path)) return Results.NotFound();
+    ctx.Response.Headers["Cache-Control"] = "private, max-age=31536000, immutable";
+    var mime = file!.EndsWith(".png") ? "image/png" : file.EndsWith(".webp") ? "image/webp" : "image/jpeg";
+    return Results.File(path, mime);
+});
+
+app.MapPost("/api/items", async (HttpContext ctx, ItemReq b) =>
+{
+    var uid = await App.RequireUser(ctx);
+    if (!App.Cats.Contains(b.Category ?? "") || (b.Kind != "item" && b.Kind != "want")) return Err(400, "بيانات ناقصة.");
+    await using var c = await Db.Open();
+    async Task<string?> Own(string? x) => x != null && App.IsId(x) &&
+        await Db.Cmd(c, "SELECT 1 FROM dl_images WHERE id=@i AND user_id=@u", ("@i", x), ("@u", uid)).ExecuteScalarAsync() != null ? x : null;
+    var it = new ItemOut(App.NewId(), b.Kind!, b.Category!, App.IsHex(b.Color) ? b.Color!.ToLowerInvariant() : "#888888",
+        App.Patterns.Contains(b.Pattern ?? "") ? b.Pattern ?? "" : "", App.Cut(b.Desc, 80), await Own(b.Image), await Own(b.Source), App.Today());
+    await Db.Cmd(c, "INSERT INTO dl_items(id,user_id,kind,category,color,pattern,descr,image,source,added) VALUES(@i,@u,@k,@c,@co,@p,@d,@im,@s,@a)",
+        ("@i", it.id), ("@u", uid), ("@k", it.kind), ("@c", it.category), ("@co", it.color), ("@p", it.pattern), ("@d", it.desc),
+        ("@im", it.image), ("@s", it.source), ("@a", it.added)).ExecuteNonQueryAsync();
+    return Results.Json(it);
+});
+
+app.MapPatch("/api/items/{id}", async (HttpContext ctx, string id, PatchReq b) =>
+{
+    var uid = await App.RequireUser(ctx);
+    await using var c = await Db.Open();
+    if (!App.IsId(id) || await Db.FindItem(c, id, uid) == null) return Err(404, "مش موجودة.");
+    if (b.Kind is "item" or "want")
+        await Db.Cmd(c, "UPDATE dl_items SET kind=@k, added=@a WHERE id=@i", ("@k", b.Kind), ("@a", App.Today()), ("@i", id)).ExecuteNonQueryAsync();
+    if (App.Cats.Contains(b.Category ?? ""))
+        await Db.Cmd(c, "UPDATE dl_items SET category=@c WHERE id=@i", ("@c", b.Category), ("@i", id)).ExecuteNonQueryAsync();
+    return Results.Json(await Db.FindItem(c, id, uid));
+});
+
+app.MapDelete("/api/items/{id}", async (HttpContext ctx, string id) =>
+{
+    var uid = await App.RequireUser(ctx);
+    await using var c = await Db.Open();
+    var it = App.IsId(id) ? await Db.FindItem(c, id, uid) : null;
+    if (it == null) return Err(404, "مش موجودة.");
+    await Db.Cmd(c, "DELETE FROM dl_items WHERE id=@i", ("@i", id)).ExecuteNonQueryAsync();
+    foreach (var img in new[] { it.image, it.source })   // امسح الصور اللي مابقاش حد بيستخدمها
+    {
+        if (img == null) continue;
+        if (await Db.Cmd(c, "SELECT TOP 1 1 FROM dl_items WHERE image=@x OR source=@x", ("@x", img)).ExecuteScalarAsync() != null) continue;
+        var file = (string?)await Db.Cmd(c, "SELECT [file] FROM dl_images WHERE id=@x", ("@x", img)).ExecuteScalarAsync();
+        if (file != null) { try { File.Delete(Path.Combine(App.ImagesDir, file)); } catch { } }
+        await Db.Cmd(c, "DELETE FROM dl_images WHERE id=@x", ("@x", img)).ExecuteNonQueryAsync();
+    }
+    return Results.Json(new { ok = true });
+});
+
+app.MapPut("/api/worn", async (HttpContext ctx, WornReq b) =>
+{
+    var uid = await App.RequireUser(ctx);
+    if (b.Day == null || !Regex.IsMatch(b.Day, @"^\d{4}-\d{2}-\d{2}$") || b.Ids == null) return Err(400, "بيانات غلط.");
+    var ids = JsonSerializer.Serialize(b.Ids.Where(App.IsId).Take(8).ToArray());
+    await using var c = await Db.Open();
+    await Db.Cmd(c, @"UPDATE dl_worn SET ids=@ids WHERE user_id=@u AND day=@d;
+IF @@ROWCOUNT=0 INSERT INTO dl_worn(user_id,day,ids) VALUES(@u,@d,@ids);
+DELETE FROM dl_worn WHERE user_id=@u AND day<@min;",
+        ("@ids", ids), ("@u", uid), ("@d", b.Day), ("@min", DateTime.UtcNow.AddDays(-60).ToString("yyyy-MM-dd"))).ExecuteNonQueryAsync();
+    return Results.Json(new { ok = true });
+});
+
+// ---------- Claude ----------
+app.MapPost("/api/analyze", async (HttpContext ctx) =>
+{
+    var uid = await App.RequireUser(ctx);
+    var buf = await App.ReadBody(ctx, App.MaxImg);
+    var mime = App.ImageMime(buf) ?? throw new ApiError(415, "الملف مش صورة.");
+    if (!await Db.UseOnce(uid)) return Err(429, $"خلصت التحليلات بتاعة النهارده ({App.Daily}). كمّل بكرة.");
+    if (App.Mock) return Results.Json(new { items = Claude.Clean(JsonDocument.Parse(Claude.MockPieces).RootElement) });
+    var content = new object[]
+    {
+        new { type = "image", source = new { type = "base64", media_type = mime, data = Convert.ToBase64String(buf) } },
+        new { type = "text", text = Claude.VisionPrompt },
+    };
+    var res = await Claude.Ask(content, 2000);
+    return Results.Json(new { items = res is JsonElement e && e.TryGetProperty("items", out var arr) ? Claude.Clean(arr) : new List<object>() });
+});
+
+app.MapPost("/api/advice", async (HttpContext ctx, AdviceReq b) =>
+{
+    var uid = await App.RequireUser(ctx);
+    if (!await Db.UseOnce(uid)) return Err(429, "خلصت طلبات النهارده.");
+    if (App.Mock) return Results.Json(new { items = new[] { new { category = "shirt", color_name = "بنفسجي فاتح", title = "قميص موف", why = "هيكسر الرمادي والكحلي اللي عندك" } } });
+    var inv = App.Cut(b.Inventory, 6000); var liked = App.Cut(b.Liked, 3000);
+    var prompt = $"You are a men's personal stylist. Here is the user's wardrobe:\n{(inv == "" ? "(فاضي)" : inv)}\n\nItems they liked in photos but don't own:\n{(liked == "" ? "(مفيش)" : liked)}\n\n" +
+        "Recommend the 4 most valuable pieces to buy next: fill real gaps, add variety (avoid near-duplicates of what they own), and combine with many existing pieces. " +
+        "Allowed categories: shirt, jacket, vest, pants, shoes. Reply ONLY JSON: {\"items\":[{\"category\":\"shirt|jacket|vest|pants|shoes\",\"color_name\":\"اسم اللون بالعربي\",\"title\":\"اسم القطعة بالعامية المصرية\",\"why\":\"سبب في جملة قصيرة بالعامية المصرية\"}]}";
+    var res = await Claude.Ask(new object[] { new { type = "text", text = prompt } }, 1200);
+    var outList = new List<object>();
+    if (res is JsonElement e && e.TryGetProperty("items", out var arr) && arr.ValueKind == JsonValueKind.Array)
+        foreach (var x in arr.EnumerateArray().Take(6))
+        {
+            var cat = Claude.Str(x, "category");
+            if (!App.Cats.Contains(cat)) continue;
+            outList.Add(new { category = cat, color_name = App.Cut(Claude.Str(x, "color_name"), 30), title = App.Cut(Claude.Str(x, "title"), 60), why = App.Cut(Claude.Str(x, "why"), 160) });
+        }
+    return Results.Json(new { items = outList });
+});
+
+app.MapGet("/api/weather", async (HttpContext ctx, string? city) =>
+{
+    await App.RequireUser(ctx);
+    city = App.Cut(city, 80); if (city == "") city = "Nablus";
+    try
+    {
+        using var g = JsonDocument.Parse(await App.Http.GetStringAsync($"https://geocoding-api.open-meteo.com/v1/search?count=1&language=ar&name={Uri.EscapeDataString(city)}"));
+        if (!g.RootElement.TryGetProperty("results", out var rs) || rs.GetArrayLength() == 0) return Err(404, "مالقيتش المدينة دي.");
+        var pl = rs[0];
+        var lat = pl.GetProperty("latitude").GetDouble().ToString(System.Globalization.CultureInfo.InvariantCulture);
+        var lon = pl.GetProperty("longitude").GetDouble().ToString(System.Globalization.CultureInfo.InvariantCulture);
+        using var w = JsonDocument.Parse(await App.Http.GetStringAsync($"https://api.open-meteo.com/v1/forecast?latitude={lat}&longitude={lon}&daily=temperature_2m_max,temperature_2m_min&timezone=auto&forecast_days=1"));
+        var d = w.RootElement.GetProperty("daily");
+        double max = d.GetProperty("temperature_2m_max")[0].GetDouble(), min = d.GetProperty("temperature_2m_min")[0].GetDouble();
+        return Results.Json(new { city = pl.GetProperty("name").GetString(), temp = (int)Math.Round((max + min) / 2), max, min });
+    }
+    catch (ApiError) { throw; }
+    catch { return Err(502, "مش قادر أجيب الطقس دلوقتي."); }
+});
+
+app.Run();
+
+static IResult Err(int code, string msg) => Results.Json(new { error = msg }, statusCode: code);
+
+// ======================================================================
+record AuthReq(string? Email, string? Password);
+record ItemReq(string? Kind, string? Category, string? Color, string? Pattern, string? Desc, string? Image, string? Source);
+record PatchReq(string? Kind, string? Category);
+record WornReq(string? Day, List<string>? Ids);
+record AdviceReq(string? Inventory, string? Liked);
+// أسماء الحقول بالحروف الصغيرة عشان الـ JSON يطلع زي نسخة Node بالظبط
+record ItemOut(string id, string kind, string category, string color, string pattern, string desc, string? image, string? source, string added);
+
+class ApiError : Exception { public int Status { get; } public ApiError(int s, string m) : base(m) { Status = s; } }
+
+static class App
+{
+    public static string ConnStr = "", ApiKey = "", Model = "", ImagesDir = "";
+    public static int Daily = 40;
+    public static bool AllowSignup = true, Mock;
+    public const int MaxImg = 15 * 1024 * 1024;
+    public static readonly HashSet<string> Cats = new() { "shirt", "jacket", "vest", "pants", "shoes" };
+    public static readonly HashSet<string> Patterns = new() { "solid", "striped", "checked", "printed", "textured", "" };
+    public static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(90) };
+    static readonly ConcurrentDictionary<string, Queue<DateTime>> hits = new();
+
+    public static string NewId(int bytes = 12) => Convert.ToHexString(RandomNumberGenerator.GetBytes(bytes)).ToLowerInvariant();
+    public static bool IsId(string? s) => s != null && Regex.IsMatch(s, "^[0-9a-f]{24}$");
+    public static bool IsHex(string? s) => s != null && Regex.IsMatch(s, "^#[0-9a-fA-F]{6}$");
+    public static string Cut(string? s, int n) => s == null ? "" : s.Length > n ? s[..n] : s;
+    public static string Today() => DateTime.UtcNow.ToString("yyyy-MM-dd");
+
+    public static bool Limited(string key, int max, TimeSpan win)
+    {
+        var q = hits.GetOrAdd(key, _ => new Queue<DateTime>());
+        lock (q)
+        {
+            var now = DateTime.UtcNow;
+            while (q.Count > 0 && now - q.Peek() > win) q.Dequeue();
+            q.Enqueue(now);
+            return q.Count > max;
+        }
+    }
+
+    public static string? TokenOf(HttpContext ctx)
+    {
+        var a = ctx.Request.Headers.Authorization.ToString();
+        string? t = a.StartsWith("Bearer ") ? a[7..] : ctx.Request.Query["t"].ToString();
+        return t != null && Regex.IsMatch(t, "^[0-9a-f]{64}$") ? t : null;
+    }
+    public static async Task<string?> UserOf(HttpContext ctx)
+    {
+        var t = TokenOf(ctx); if (t == null) return null;
+        await using var c = await Db.Open();
+        return await Db.Cmd(c, "SELECT user_id FROM dl_sessions WHERE token=@t", ("@t", t)).ExecuteScalarAsync() as string;
+    }
+    public static async Task<string> RequireUser(HttpContext ctx) => await UserOf(ctx) ?? throw new ApiError(401, "لازم تسجل دخول.");
+
+    public static async Task<byte[]> ReadBody(HttpContext ctx, int limit)
+    {
+        using var ms = new MemoryStream();
+        var buf = new byte[81920]; int n;
+        while ((n = await ctx.Request.Body.ReadAsync(buf)) > 0)
+        {
+            ms.Write(buf, 0, n);
+            if (ms.Length > limit) throw new ApiError(413, "الملف كبير قوي.");
+        }
+        return ms.ToArray();
+    }
+    public static string? ImageMime(byte[] b)
+    {
+        if (b.Length < 12) return null;
+        if (b[0] == 0xFF && b[1] == 0xD8) return "image/jpeg";
+        if (b[0] == 0x89 && b[1] == 0x50 && b[2] == 0x4E && b[3] == 0x47) return "image/png";
+        if (Encoding.ASCII.GetString(b, 0, 4) == "RIFF" && Encoding.ASCII.GetString(b, 8, 4) == "WEBP") return "image/webp";
+        return null;
+    }
+}
+
+static class Pw
+{
+    const int Iter = 120_000;
+    public static string Hash(string p)
+    {
+        var salt = RandomNumberGenerator.GetBytes(16);
+        var h = Rfc2898DeriveBytes.Pbkdf2(p, salt, Iter, HashAlgorithmName.SHA256, 32);
+        return $"pbkdf2${Iter}${Convert.ToBase64String(salt)}${Convert.ToBase64String(h)}";
+    }
+    public static bool Check(string p, string stored)
+    {
+        var parts = stored.Split('$');
+        if (parts.Length != 4 || parts[0] != "pbkdf2") return false;
+        var h = Rfc2898DeriveBytes.Pbkdf2(p, Convert.FromBase64String(parts[2]), int.Parse(parts[1]), HashAlgorithmName.SHA256, 32);
+        return CryptographicOperations.FixedTimeEquals(h, Convert.FromBase64String(parts[3]));
+    }
+}
+
+static class Db
+{
+    public const string ItemCols = "id, kind, category, color, pattern, descr, image, source, added";
+
+    public static async Task<SqlConnection> Open() { var c = new SqlConnection(App.ConnStr); await c.OpenAsync(); return c; }
+
+    public static SqlCommand Cmd(SqlConnection c, string sql, params (string name, object? value)[] ps)
+    {
+        var cmd = new SqlCommand(sql, c);
+        foreach (var (n, v) in ps) cmd.Parameters.AddWithValue(n, v ?? DBNull.Value);
+        return cmd;
+    }
+
+    public static ItemOut ReadItem(SqlDataReader r)
+    {
+        string? S(int i) => r.IsDBNull(i) ? null : r.GetString(i);
+        return new ItemOut(r.GetString(0), S(1) ?? "item", S(2) ?? "shirt", S(3) ?? "#888888", S(4) ?? "", S(5) ?? "", S(6), S(7), S(8) ?? "");
+    }
+
+    public static async Task<ItemOut?> FindItem(SqlConnection c, string id, string uid)
+    {
+        await using var r = await Cmd(c, $"SELECT {ItemCols} FROM dl_items WHERE id=@i AND user_id=@u", ("@i", id), ("@u", uid)).ExecuteReaderAsync();
+        return await r.ReadAsync() ? ReadItem(r) : null;
+    }
+
+    public static async Task<bool> UseOnce(string uid)
+    {
+        await using var c = await Open();
+        var r = await Cmd(c, @"DECLARE @r int = 0;
+DELETE FROM dl_usage WHERE user_id=@u AND day<@d;
+UPDATE dl_usage SET n=n+1 WHERE user_id=@u AND day=@d AND n<@max; SET @r=@@ROWCOUNT;
+IF @r=0 AND NOT EXISTS(SELECT 1 FROM dl_usage WHERE user_id=@u AND day=@d)
+BEGIN INSERT INTO dl_usage(user_id,day,n) VALUES(@u,@d,1); SET @r=1; END
+SELECT @r;", ("@u", uid), ("@d", App.Today()), ("@max", App.Daily)).ExecuteScalarAsync();
+        return Convert.ToInt32(r) > 0;
+    }
+
+    // بيعمل الجداول لوحده أول مرة (كلها بتبدأ بـ dl_ عشان ماتتلخبطش مع حاجة تانية في نفس الداتا بيز)
+    public static async Task EnsureSchema()
+    {
+        await using var c = await Open();
+        await Cmd(c, @"
+IF OBJECT_ID('dbo.dl_users') IS NULL CREATE TABLE dbo.dl_users(
+  id CHAR(24) NOT NULL PRIMARY KEY, email NVARCHAR(200) NOT NULL UNIQUE, pass NVARCHAR(200) NOT NULL, created DATETIME2 NOT NULL);
+IF OBJECT_ID('dbo.dl_sessions') IS NULL CREATE TABLE dbo.dl_sessions(
+  token CHAR(64) NOT NULL PRIMARY KEY, user_id CHAR(24) NOT NULL, created DATETIME2 NOT NULL);
+IF OBJECT_ID('dbo.dl_images') IS NULL CREATE TABLE dbo.dl_images(
+  id CHAR(24) NOT NULL PRIMARY KEY, user_id CHAR(24) NOT NULL, [file] NVARCHAR(100) NOT NULL, created DATETIME2 NOT NULL);
+IF OBJECT_ID('dbo.dl_items') IS NULL CREATE TABLE dbo.dl_items(
+  seq INT IDENTITY(1,1) NOT NULL, id CHAR(24) NOT NULL PRIMARY KEY, user_id CHAR(24) NOT NULL,
+  kind VARCHAR(10) NOT NULL, category VARCHAR(10) NOT NULL, color VARCHAR(7) NOT NULL, pattern VARCHAR(10) NOT NULL,
+  descr NVARCHAR(100) NOT NULL, image CHAR(24) NULL, source CHAR(24) NULL, added VARCHAR(10) NOT NULL);
+IF NOT EXISTS(SELECT 1 FROM sys.indexes WHERE name='ix_dl_items_user') CREATE INDEX ix_dl_items_user ON dbo.dl_items(user_id);
+IF OBJECT_ID('dbo.dl_worn') IS NULL CREATE TABLE dbo.dl_worn(
+  user_id CHAR(24) NOT NULL, day VARCHAR(10) NOT NULL, ids NVARCHAR(400) NOT NULL, PRIMARY KEY(user_id, day));
+IF OBJECT_ID('dbo.dl_usage') IS NULL CREATE TABLE dbo.dl_usage(
+  user_id CHAR(24) NOT NULL, day VARCHAR(10) NOT NULL, n INT NOT NULL, PRIMARY KEY(user_id, day));
+").ExecuteNonQueryAsync();
+    }
+}
+
+static class Claude
+{
+    public const string VisionPrompt = @"You detect clothing in a photo. List every visible clothing piece of ONLY these types:
+- shirt: shirts, t-shirts, polos (if mostly hidden under a sweater/jacket, box only its visible part)
+- jacket: jackets, coats, sweaters, pullovers, cardigans, hoodies (any outer top layer with sleeves), including one carried in the hand
+- vest: sleeveless vests / gilets
+- pants: trousers, jeans, chinos, shorts
+- shoes: ONE box covering both shoes of the same person
+Return ONLY JSON, no prose: {""items"":[{""category"":""shirt|jacket|vest|pants|shoes"",""person"":1,""box"":[x1,y1,x2,y2],""color_hex"":""#rrggbb"",""pattern"":""solid|striped|checked|printed|textured"",""desc"":""وصف قصير بالعامية المصرية، مثلاً: قميص لبني مقلم""}]}
+box = tight box in normalized 0-1000 coordinates (x across width, y down height). person numbered left to right. color_hex = the garment's main color.";
+
+    public const string MockPieces = @"[
+{""category"":""shirt"",""person"":1,""box"":[95,300,315,560],""color_hex"":""#a9c0ea"",""pattern"":""striped"",""desc"":""قميص لبني مقلم""},
+{""category"":""pants"",""person"":1,""box"":[130,550,315,880],""color_hex"":""#7b8462"",""pattern"":""solid"",""desc"":""بنطلون زيتي""},
+{""category"":""shoes"",""person"":1,""box"":[115,850,240,960],""color_hex"":""#8a4e25"",""pattern"":""solid"",""desc"":""جزمة بني""},
+{""category"":""jacket"",""person"":2,""box"":[365,330,620,560],""color_hex"":""#8e8e8e"",""pattern"":""textured"",""desc"":""كنزة رمادي""},
+{""category"":""pants"",""person"":2,""box"":[420,550,600,880],""color_hex"":""#1b1b1d"",""pattern"":""solid"",""desc"":""بنطلون أسود""},
+{""category"":""shoes"",""person"":2,""box"":[410,850,560,960],""color_hex"":""#151515"",""pattern"":""solid"",""desc"":""جزمة سودا""}]";
+
+    static readonly JsonSerializerOptions Raw = new();   // من غير camelCase: الأسماء تتبعت زي ما هي
+
+    public static async Task<JsonElement?> Ask(object[] content, int maxTokens)
+    {
+        if (string.IsNullOrWhiteSpace(App.ApiKey)) throw new ApiError(503, "السيرفر مش متظبط فيه مفتاح Claude.");
+        using var req = new HttpRequestMessage(HttpMethod.Post, "https://api.anthropic.com/v1/messages");
+        req.Headers.Add("x-api-key", App.ApiKey);
+        req.Headers.Add("anthropic-version", "2023-06-01");
+        req.Content = JsonContent.Create(new { model = App.Model, max_tokens = maxTokens, messages = new[] { new { role = "user", content } } }, options: Raw);
+        using var res = await App.Http.SendAsync(req);
+        var body = await res.Content.ReadAsStringAsync();
+        if (!res.IsSuccessStatusCode)
+        {
+            Console.Error.WriteLine($"Claude API {(int)res.StatusCode}: {App.Cut(body, 300)}");
+            throw new ApiError(502, "التحليل فشل، جرّب تاني.");
+        }
+        using var doc = JsonDocument.Parse(body);
+        var sb = new StringBuilder();
+        foreach (var part in doc.RootElement.GetProperty("content").EnumerateArray())
+            if (part.TryGetProperty("type", out var t) && t.GetString() == "text") sb.Append(part.GetProperty("text").GetString());
+        var m = Regex.Match(sb.ToString(), @"\{[\s\S]*\}");
+        if (!m.Success) return null;
+        try { using var j = JsonDocument.Parse(m.Value); return j.RootElement.Clone(); } catch { return null; }
+    }
+
+    public static string Str(JsonElement x, string name) =>
+        x.ValueKind == JsonValueKind.Object && x.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() ?? "" : "";
+
+    public static List<object> Clean(JsonElement arr)
+    {
+        var list = new List<object>();
+        if (arr.ValueKind != JsonValueKind.Array) return list;
+        foreach (var x in arr.EnumerateArray())
+        {
+            var cat = Str(x, "category");
+            if (!App.Cats.Contains(cat) || !x.TryGetProperty("box", out var bx) || bx.ValueKind != JsonValueKind.Array || bx.GetArrayLength() != 4) continue;
+            var b = bx.EnumerateArray().Select(v => v.ValueKind == JsonValueKind.Number ? Math.Clamp(v.GetDouble(), 0, 1000) : 0).ToArray();
+            var box = new[] { Math.Min(b[0], b[2]), Math.Min(b[1], b[3]), Math.Max(b[0], b[2]), Math.Max(b[1], b[3]) };
+            if (box[2] - box[0] < 8 || box[3] - box[1] < 8) continue;
+            var color = Str(x, "color_hex"); var pattern = Str(x, "pattern");
+            int person = x.TryGetProperty("person", out var pv) && pv.ValueKind == JsonValueKind.Number && pv.TryGetInt32(out var pi) ? pi : 0;
+            list.Add(new
+            {
+                category = cat, person, box,
+                color_hex = App.IsHex(color) ? color.ToLowerInvariant() : "",
+                pattern = App.Patterns.Contains(pattern) ? pattern : "",
+                desc = App.Cut(Str(x, "desc"), 60),
+            });
+        }
+        return list;
+    }
+}

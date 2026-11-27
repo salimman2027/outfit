@@ -1,0 +1,33 @@
+plugins {
+    id 'com.android.application'
+}
+
+// ⬇️ غيّر ده للينك السيرفر بتاعك (لازم https) قبل ما تعمل Build
+def SERVER_URL = "https://YOUR-SITE.runasp.net/"
+
+android {
+    namespace 'com.dolaby.app'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId "com.dolaby.app"
+        minSdk 24
+        targetSdk 34
+        versionCode 1
+        versionName "1.0"
+        buildConfigField "String", "SERVER_URL", "\"${SERVER_URL}\""
+        manifestPlaceholders = [cleartext: SERVER_URL.startsWith("http:") ? "true" : "false"]
+    }
+
+    buildFeatures { buildConfig true }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+        }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
