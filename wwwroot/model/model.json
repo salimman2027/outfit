@@ -24,14 +24,6 @@
   "shoe": "#4e322a"
  },
  {
-  "id": "white",
-  "base": "/model/white.jpg",
-  "label": "/model/white.png",
-  "glasses": "none",
-  "layer": "none",
-  "shoe": "#f3f3f1"
- },
- {
   "id": "eye",
   "base": "/model/eye.jpg",
   "label": "/model/eye.png",

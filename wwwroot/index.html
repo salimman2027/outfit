@@ -200,6 +200,10 @@ dialog.sheet::backdrop{background:rgb(0 0 0/.45)}
 @media(max-width:760px){.today,.split,.shop{grid-template-columns:minmax(0,1fr)}.stage{min-height:300px}}
 /*LAYOUT*/
 .today2 .stage{position:relative}
+.glassov{position:absolute;top:8px;inset-inline-start:8px;display:flex;flex-direction:column;gap:6px;z-index:2}
+.gbtn{min-height:0;width:44px;height:36px;padding:0;display:grid;place-items:center;border-radius:12px;border:1.5px solid var(--line);background:rgb(255 255 255/.85);color:#151515;backdrop-filter:blur(6px)}
+.gbtn[aria-pressed=true]{background:#151515;color:#fff;border-color:#151515}
+.gbtn:disabled{opacity:.3}
 .hist{display:flex;align-items:center;justify-content:space-between;width:100%;gap:8px}
 .harr{min-height:40px;flex:none;padding:0 8px;font-size:12px;display:inline-flex;align-items:center;gap:0;border-color:var(--line);background:var(--panel)}
 .harr:disabled{opacity:.35}
@@ -357,7 +361,7 @@ nav button[aria-selected=true] .bd{background:var(--bg);color:var(--ink)}
       </div>
       <div class="stage" id="stage"></div>
       <div class="ctrls" id="tryBar" hidden>
-        <div class="ctrl"><span>النظارة</span><span class="seg" id="glassSeg"></span></div>
+        <span id="glassSeg" hidden></span>
         <div class="ctrl"><span>فوق القميص</span><span class="seg" id="layerSeg"></span></div>
         <div class="tryon" id="layerBar" hidden></div>
         <div class="ctrl"><button class="sm" id="tryBtn">صورة بالـAI</button><span class="muted" id="tryStatus" aria-live="polite"></span></div>
@@ -777,14 +781,24 @@ function labelsToBlob(seg){const c=document.createElement('canvas');c.width=seg.
 function labelsFromImage(img){const c=document.createElement('canvas');c.width=img.naturalWidth;c.height=img.naturalHeight;const g=c.getContext('2d');g.drawImage(img,0,0);
   const d=g.getImageData(0,0,c.width,c.height).data,o=new Uint8Array(c.width*c.height);for(let i=0;i<o.length;i++)o[i]=Math.round(d[i*4]/40);return {w:c.width,h:c.height,labels:o}}
 /* recolour: colours = {shirt,pants,shoes,belt,layer} hex or null(keep) */
+/* بيكمّل حواف القطع (1-2 بكسل) اللي لونها زي القطعة ومش خلفية، عشان مايبقاش فيه خط باللون القديم */
+function growSeg(p,seg){const W=seg.w,H=seg.h,src=seg.labels,out=new Uint8Array(src),N=W*H,Lb=new Float32Array(N*3);
+  for(let i=0;i<N;i++){const l=rgbLab(p[i*4],p[i*4+1],p[i*4+2]);Lb[i*3]=l[0];Lb[i*3+1]=l[1];Lb[i*3+2]=l[2]}
+  const mean={},cnt={};for(let i=0;i<N;i++){const c=src[i];if(!c)continue;(mean[c]??=[0,0,0]);cnt[c]=(cnt[c]||0)+1;for(let k=0;k<3;k++)mean[c][k]+=Lb[i*3+k]}
+  for(const c in mean)for(let k=0;k<3;k++)mean[c][k]/=cnt[c];
+  let bg=[0,0,0],nb=0;for(const [x0,y0] of [[0,0],[W-12,0]])for(let y=y0;y<y0+12;y++)for(let x=x0;x<x0+12;x++){const i=y*W+x;for(let k=0;k<3;k++)bg[k]+=Lb[i*3+k];nb++}bg=bg.map(v=>v/nb);
+  const dist=(i,m)=>Math.hypot(Lb[i*3]-m[0],Lb[i*3+1]-m[1],Lb[i*3+2]-m[2]);
+  for(let it=0;it<2;it++){const snap=new Uint8Array(out);for(let y=1;y<H-1;y++)for(let x=1;x<W-1;x++){const i=y*W+x;if(snap[i])continue;
+    for(const j of [i-1,i+1,i-W,i+W]){const c=snap[j];if(c&&c!==4&&dist(i,mean[c])<14&&dist(i,bg)>10){out[i]=c;break}}}}
+  return out}
 function renderModel(img,seg,colors){
   const W=seg.w,H=seg.h,c=document.createElement('canvas');c.width=W;c.height=H;const g=c.getContext('2d');g.drawImage(img,0,0,W,H);
-  const d=g.getImageData(0,0,W,H),p=d.data,orig=new Uint8ClampedArray(p),lab=seg.labels;
+  const d=g.getImageData(0,0,W,H),p=d.data,orig=new Uint8ClampedArray(p),lab=seg._x||(seg._x=growSeg(p,seg));
   for(const [k,name] of Object.entries(MODEL_CLASSES)){const hex=colors[name];if(!hex)continue;const cls=+k;
     let s=0,s2=0,n=0;for(let i=0;i<lab.length;i+=3)if(lab[i]===cls){const l=rgbLab(p[i*4],p[i*4+1],p[i*4+2])[0];s+=l;s2+=l*l;n++}
     if(!n)continue;const mu=s/n,sd=Math.sqrt(Math.max(1,s2/n-mu*mu));
-    const t=rgbLab(...[1,3,5].map(j=>parseInt(col(hex).slice(j,j+2),16))),Lt=Math.max(12,Math.min(92,t[0])),spread=name==='shoes'?13:Lt>80?11:Lt>25?10:7;
-    for(let i=0;i<lab.length;i++){if(lab[i]!==cls)continue;const l=rgbLab(p[i*4],p[i*4+1],p[i*4+2])[0],nn=Math.max(-3,Math.min(2.5,(l-mu)/sd)),o=labRgb(Math.max(2,Math.min(99,Lt+nn*spread)),t[1],t[2]);
+    const t=rgbLab(...[1,3,5].map(j=>parseInt(col(hex).slice(j,j+2),16))),Lt=Math.max(12,Math.min(92,t[0])),spread=name==='shoes'?9:Lt>80?11:Lt>25?10:7;
+    for(let i=0;i<lab.length;i++){if(lab[i]!==cls)continue;const l=rgbLab(p[i*4],p[i*4+1],p[i*4+2])[0],nn=Math.max(-3,Math.min(2.5,(l-mu)/sd)),cf=name==='shoes'?.75:1,o=labRgb(Math.max(2,Math.min(99,Lt+nn*spread)),t[1]*cf,t[2]*cf);
       p[i*4]=o[0];p[i*4+1]=o[1];p[i*4+2]=o[2]}}
   /* soften edges */
   for(let y=1;y<H-1;y++)for(let x=1;x<W-1;x++){const i=y*W+x,l=lab[i];if(l&&(lab[i-1]!==l||lab[i+1]!==l||lab[i-W]!==l||lab[i+W]!==l))for(let k=0;k<3;k++)p[i*4+k]=(p[i*4+k]+orig[i*4+k])>>1}
@@ -802,8 +816,10 @@ async function modelAssets(m){if(!m)return null;const k=m.baseUrl+m.labelUrl;
   return MCACHE[k]??=(async()=>{const [img,lab]=await Promise.all([loadUrl(m.baseUrl),loadUrl(m.labelUrl)]);return {img,seg:labelsFromImage(lab)}})()}
 const loadUrl=u=>new Promise((ok,no)=>{const i=new Image();i.onload=()=>ok(i);i.onerror=no;i.src=u});
 /* أقرب صورة موديل للطقم: نفس الطبقة (جاكت/فيست)، نفس النظارة، وأقرب لون جزمة */
+function glassAvail(o){const wantL=o?.la?(o.la.category==='vest'?'vest':'jacket'):'none',vs=variants().filter(v=>v.layer===wantL);return new Set((vs.length?vs:variants()).map(v=>v.glasses))}
 function pickVariant(o){const vs=variants();if(!vs.length)return null;const wantL=o.la?(o.la.category==='vest'?'vest':'jacket'):'none';
-  const score=v=>(v.layer===wantL?0:wantL!=='none'&&v.layer!=='none'?40:v.layer==='none'?60:200)+(v.glasses===GLASS?0:25)+(v.shoe&&o.so?Math.min(60,dE(v.shoe,o.so.color)):30);
+  // الأولوية: الطبقة (جاكت/فيست) ← النظارة اللي اخترتها ← لون الجزمة
+  const score=v=>(v.layer===wantL?0:wantL!=='none'&&v.layer!=='none'?150:v.layer==='none'?300:500)+(v.glasses===GLASS?0:80)+(v.shoe&&o.so?Math.min(60,dE(v.shoe,o.so.color)):30);
   return vs.sort((a,b)=>score(a)-score(b))[0]}
 
 
@@ -881,7 +897,9 @@ function histBar(mid){return h('div',{class:'hist'},
 {let x0=null;const st=$('stage');st.addEventListener('touchstart',e=>{x0=e.touches[0].clientX},{passive:true});st.addEventListener('touchend',e=>{if(x0==null||!current)return;const dx=e.changedTouches[0].clientX-x0;x0=null;if(Math.abs(dx)>60)goHist(dx>0?1:-1)},{passive:true})}
 function fig(it,label){return h('figure',{},h('img',{src:src(it),alt:label}),h('figcaption',{},h('b',{},label),h('span',{},dot(it.color),cname(it.color)),it.desc?h('small',{class:'muted'},it.desc):null))}
 let GLASS='none',TRY=null;
-const GLASSES=[['none','من غير'],['eye','نظر'],['sun','شمس']];
+const GLASSES=[['none','من غير نظارة'],['eye','نظارة نظر'],['sun','نظارة شمس']];
+const GICON={none:'<svg viewBox="0 0 40 24" width="30" height="18" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="11" cy="13" r="7"/><circle cx="29" cy="13" r="7"/><path d="M18 12h4M3 3l34 19"/></svg>',eye:'<svg viewBox="0 0 40 24" width="30" height="18" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="11" cy="13" r="7"/><circle cx="29" cy="13" r="7"/><path d="M18 12h4M4 11L1 6M36 11l3-5"/></svg>',sun:'<svg viewBox="0 0 40 24" width="30" height="18" stroke="currentColor" stroke-width="2.2"><path d="M3 8h14l-1 7a5 5 0 0 1-5 4H9a5 5 0 0 1-5-4zM23 8h14l-1 7a5 5 0 0 1-5 4h-2a5 5 0 0 1-5-4z" fill="currentColor"/><path d="M17 10h6" fill="none"/></svg>'};
+function glassOv(o,shown){const av=glassAvail(o);return h('div',{class:'glassov',role:'group','aria-label':'النظارة'},...GLASSES.map(([k,t])=>h('button',{class:'gbtn','aria-pressed':(shown??GLASS)===k,title:av.has(k)?t:t+' (مش متاحة مع الطبقة دي)','aria-label':t,disabled:!av.has(k),innerHTML:GICON[k],onclick:()=>{GLASS=k;renderStage()}})))}
 function renderTry(){
   $('tryBar').hidden=!current;$('askBar').hidden=!current;renderLayerBar();renderLayerSeg();
   $('glassSeg').replaceChildren(...GLASSES.map(([k,t])=>h('button',{'aria-pressed':GLASS===k,onclick:()=>{GLASS=k;renderStage()}},t)));
@@ -910,7 +928,7 @@ function renderStage(miss){
     modelAssets(v).then(({img,seg})=>{if(!current||current.key+GLASS!==myKey)return;const cv=renderModel(img,seg,{shirt:sh.color,pants:pa.color,shoes:keepShoes?null:so.color,belt:be?.color||null,layer:la?.color||null});
       cv.setAttribute('role','img');cv.setAttribute('aria-label','إنت لابس طقم النهارده');
       const strip=h('div',{class:'row',style:'justify-content:center'},...[la,sh,pa,be,so].filter(Boolean).map(x=>h('img',{src:src(x),alt:x.desc||CATS[x.category],title:x.desc||'',style:'width:54px;height:54px;object-fit:contain;border-radius:10px;background:var(--soft)'})));
-      box.replaceChildren(...[h('div',{class:'mdlbox'},cv,HIST.length>1?h('span',{class:'hpos'},`${HI+1} / ${HIST.length}`):null),histBar(strip),(GLASS!=='none'&&v.glasses!==GLASS)?h('small',{class:'muted'},'مفيش صورة موديل بالنظارة دي، ارفعها من «صوري».'):null].filter(Boolean));swap(box)}).catch(()=>{box.textContent='ماعرفتش أحمّل صورة الموديل.';swap(box)});
+      box.replaceChildren(...[h('div',{class:'mdlbox'},cv,glassOv(current,v.glasses),HIST.length>1?h('span',{class:'hpos'},`${HI+1} / ${HIST.length}`):null),histBar(strip),null].filter(Boolean));swap(box)}).catch(()=>{box.textContent='ماعرفتش أحمّل صورة الموديل.';swap(box)});
     return}
   swap();st.append(histBar());look.append(la?h('div',{class:'pair'},fig(la,CATS[la.category]),fig(sh,'قميص تحته')):fig(sh,CATS.shirt),fig(pa,CATS.pants),be?fig(be,CATS.belt):null,fig(so,CATS.shoes));st.append(look);
 }
