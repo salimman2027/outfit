@@ -94,6 +94,23 @@ label.drop input{position:absolute;opacity:0;width:1px;height:1px}
 .buy b{font-size:18px}.buy .n{font-size:28px;font-weight:800;color:var(--accent);text-align:center;line-height:1}.buy .n small{display:block;font-size:12px;font-weight:600;color:var(--muted)}
 .shop{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:28px;align-items:start}
 .auth,.onb{position:fixed;inset:0;z-index:20;background:var(--bg);display:grid;place-items:center;padding:20px;overflow:auto}
+.authwrap{display:flex;align-items:center;gap:clamp(16px,5vw,64px);width:min(860px,100%);justify-content:center}
+.bot{width:min(300px,38vw);flex:none}
+.bot svg{width:100%;height:auto;display:block;overflow:visible}
+.bot .head{fill:light-dark(#ffffff,#1d1d21);stroke:light-dark(#d9d4cc,#34343a);stroke-width:3}
+.bot .visor{fill:light-dark(#151515,#0a0a0b)}
+.bot .reye{fill:#7fe3ff;transition:fill .25s}
+.bot .glow{fill:#7fe3ff;opacity:.35;filter:blur(6px);transition:fill .25s,opacity .25s}
+.bot .lid{fill:light-dark(#151515,#0a0a0b);transform-box:fill-box;transform-origin:center top;transform:scaleY(0);transition:transform .12s}
+.bot .ant{fill:var(--accent)}
+.bot .mouth{fill:none;stroke:#7fe3ff;stroke-width:4;stroke-linecap:round;transition:stroke .25s}
+.bot.err .reye,.bot.err .glow{fill:#ff3b30}.bot.err .glow{opacity:.75}.bot.err .mouth{stroke:#ff3b30}
+.bot.err svg{animation:shake .45s}
+.bot.ok .reye,.bot.ok .glow{fill:#4cd964}.bot.ok .mouth{stroke:#4cd964}
+@keyframes shake{20%{transform:translateX(-8px) rotate(-2deg)}40%{transform:translateX(7px) rotate(2deg)}60%{transform:translateX(-5px)}80%{transform:translateX(3px)}}
+@keyframes blinkAnt{50%{opacity:.25}}.bot .ant{animation:blinkAnt 1.6s infinite}
+@media(max-width:700px){.authwrap{flex-direction:column;gap:8px}.bot{width:150px}}
+@media(prefers-reduced-motion:reduce){.bot .ant,.bot.err svg{animation:none}}
 .auth form{width:min(400px,100%);display:grid;gap:12px;background:var(--panel);border-radius:24px;padding:28px 24px;box-shadow:var(--shadow)}
 .auth label{display:grid;gap:4px;font-weight:600}
 .auth .err{color:var(--danger);min-height:1.4em;font-size:14px;margin:0}
@@ -136,6 +153,22 @@ label.drop input{position:absolute;opacity:0;width:1px;height:1px}
 </head>
 <body>
 <div class="auth" id="auth" hidden>
+  <div class="authwrap">
+  <div class="bot" id="bot" aria-hidden="true">
+    <svg viewBox="0 0 240 240">
+      <line x1="120" y1="40" x2="120" y2="14" stroke="currentColor" stroke-width="4" style="color:var(--line)"/>
+      <circle class="ant" cx="120" cy="12" r="8"/>
+      <rect class="head" x="30" y="40" width="180" height="160" rx="44"/>
+      <rect x="14" y="98" width="18" height="44" rx="8" class="head"/><rect x="208" y="98" width="18" height="44" rx="8" class="head"/>
+      <rect class="visor" x="52" y="72" width="136" height="82" rx="34"/>
+      <g id="botEyes">
+        <circle class="glow" cx="92" cy="112" r="20"/><circle class="glow" cx="148" cy="112" r="20"/>
+        <circle class="reye" id="eyeL" cx="92" cy="112" r="13"/><circle class="reye" id="eyeR" cx="148" cy="112" r="13"/>
+      </g>
+      <rect class="lid" id="lidL" x="74" y="94" width="36" height="38" rx="4"/><rect class="lid" id="lidR" x="130" y="94" width="36" height="38" rx="4"/>
+      <path class="mouth" id="botMouth" d="M100 176 Q120 186 140 176"/>
+    </svg>
+  </div>
   <form id="authForm" novalidate>
     <div class="brand"><i></i><h1 style="font-size:32px">دولابي الذكي</h1></div>
     <p class="sub" style="margin:0" id="authSub">سجل دخول عشان دولابك يتحفظ على حسابك.</p>
@@ -148,6 +181,7 @@ label.drop input{position:absolute;opacity:0;width:1px;height:1px}
     <button class="primary" type="submit" id="authGo">دخول</button>
     <button type="button" id="authSwitch">معنديش حساب، اعمل حساب جديد</button>
   </form>
+  </div>
 </div>
 <div class="onb" id="onb" hidden>
   <div class="onbox">
@@ -339,7 +373,7 @@ function setMode(m,msg){
   $('authSub').textContent=L?'سجل دخول عشان دولابك يتحفظ على حسابك.':R?'حساب جديد في أقل من دقيقة.':F?'اكتب إيميلك وهنبعتلك لينك تغيّر بيه الباسورد.':'اكتب الباسورد الجديد.';
   $('pass').autocomplete=L?'current-password':'new-password';$('passRow').firstChild.textContent=X?'الباسورد الجديد':'الباسورد';
 }
-for(const b of document.querySelectorAll('.eye'))b.onclick=()=>{const i=$(b.dataset.for),on=i.type==='password';i.type=on?'text':'password';b.setAttribute('aria-pressed',on);b.setAttribute('aria-label',on?'اخفي الباسورد':'اظهر الباسورد');b.style.color=on?'var(--accent)':''};
+for(const b of document.querySelectorAll('.pw .eye'))b.onclick=()=>{const i=$(b.dataset.for),on=i.type==='password';i.type=on?'text':'password';b.setAttribute('aria-pressed',on);b.setAttribute('aria-label',on?'اخفي الباسورد':'اظهر الباسورد');b.style.color=on?'var(--accent)':''};
 $('authSwitch').onclick=()=>setMode(mode==='login'?'register':'login');
 $('forgotLink').onclick=()=>setMode('forgot');
 const resetTok=new URLSearchParams(location.search).get('reset');
@@ -356,6 +390,32 @@ $('authForm').onsubmit=async e=>{e.preventDefault();$('authErr').textContent='';
     else{const remember=mode==='register'||$('remember').checked;const r=await post('/api/'+mode,{email,password:pass,remember});saveToken(r.token,remember);$('auth').hidden=true;$('pass').value=$('pass2').value='';await loadState()}
   }catch(err){$('authErr').textContent=err.message||'حصلت مشكلة.'}
   $('authGo').disabled=false};
+}
+/* ---------- robot on the login screen: eyes follow, blink, red on error ---------- */
+{const bot=$('bot'),eyes=$('botEyes'),lids=[$('lidL'),$('lidR')],mouth=$('botMouth'),svg=bot.querySelector('svg');
+ const still=matchMedia('(prefers-reduced-motion: reduce)').matches;let tx=0,ty=0,cx=0,cy=0,closed=false,mood='';
+ const look=(x,y)=>{const r=svg.getBoundingClientRect();if(!r.width)return;const ex=r.left+r.width/2,ey=r.top+r.height*.47,dx=x-ex,dy=y-ey,d=Math.hypot(dx,dy)||1,m=Math.min(9,d/18);tx=dx/d*m;ty=dy/d*m*.8};
+ const loop=()=>{cx+=(tx-cx)*.2;cy+=(ty-cy)*.2;eyes.setAttribute('transform',`translate(${cx.toFixed(2)} ${cy.toFixed(2)})`);if(!$('auth').hidden)requestAnimationFrame(loop);else running=false};
+ let running=false;const start=()=>{if(!running&&!still){running=true;requestAnimationFrame(loop)}};
+ const setLids=v=>{for(const l of lids)l.style.transform=`scaleY(${v})`};
+ const blink=()=>{if(!closed&&!$('auth').hidden){setLids(1);setTimeout(()=>{if(!closed)setLids(0)},130)}setTimeout(blink,2500+Math.random()*3000)};
+ const setMood=m=>{mood=m;bot.classList.toggle('err',m==='err');bot.classList.toggle('ok',m==='ok');
+   mouth.setAttribute('d',m==='err'?'M100 182 Q120 170 140 182':m==='ok'?'M98 172 Q120 192 142 172':'M100 176 Q120 186 140 176');
+   if(m==='err'){bot.classList.remove('err');void bot.offsetWidth;bot.classList.add('err')}};
+ addEventListener('pointermove',e=>{if(!$('auth').hidden){look(e.clientX,e.clientY);start()}},{passive:true});
+ const caret=el=>{const r=el.getBoundingClientRect(),n=el.value.length;look(r.right-Math.min(r.width-16,n*8.5)-16,r.top+r.height/2);start()};
+ $('email').addEventListener('input',e=>{caret(e.target);if(mood==='err')setMood('')});
+ $('email').addEventListener('focus',e=>{closed=false;setLids(0);caret(e.target)});
+ for(const id of ['pass','pass2']){const el=$(id);
+   el.addEventListener('focus',()=>{if(el.type==='password'){closed=true;setLids(.85)}});   // بيغمّض وإنت بتكتب الباسورد
+   el.addEventListener('blur',()=>{closed=false;setLids(0)});
+   el.addEventListener('input',()=>{if(mood==='err')setMood('')})}
+ for(const b of document.querySelectorAll('.pw .eye'))b.addEventListener('click',()=>{const i=$(b.dataset.for);closed=i.type==='password'&&document.activeElement===i;setLids(closed?.85:0);if(!closed){tx=0;ty=8}}); // الباسورد ظاهر؟ بيبص
+ new MutationObserver(()=>{if($('authErr').textContent.trim())setMood('err')}).observe($('authErr'),{childList:true,characterData:true,subtree:true});
+ new MutationObserver(()=>{if($('authMsg').textContent.trim())setMood('ok')}).observe($('authMsg'),{childList:true,characterData:true,subtree:true});
+ setTimeout(blink,1800);start();
+ // نظرة عشوائية لما مفيش حركة
+ setInterval(()=>{if(!$('auth').hidden&&document.activeElement?.tagName!=='INPUT'){tx=(Math.random()-.5)*14;ty=(Math.random()-.5)*8;start()}},4200);
 }
 /* ---------- profile photos (onboarding) ---------- */
 const ONB={face:null,body:null};
