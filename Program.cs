@@ -564,7 +564,7 @@ app.MapPost("/api/advice", async (HttpContext ctx, AdviceReq b) =>
 app.MapGet("/api/weather", async (HttpContext ctx, string? city) =>
 {
     await App.RequireUser(ctx);
-    city = App.Cut(city, 80); if (city == "") city = "Nablus";
+    city = App.Cut(city, 80); if (city == "") city = "Riyadh";
     try
     {
         using var g = JsonDocument.Parse(await App.Http.GetStringAsync($"https://geocoding-api.open-meteo.com/v1/search?count=1&language=ar&name={Uri.EscapeDataString(city)}"));

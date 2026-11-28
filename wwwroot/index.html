@@ -312,8 +312,9 @@ nav button[aria-selected=true] .bd{background:var(--bg);color:var(--ink)}
       <div class="panel cond">
         <div class="condrow">
           <label class="tmp">الحرارة<span class="tin"><input type="number" id="temp" inputmode="decimal" step="1" value="18" aria-label="درجة الحرارة"><i>°</i></span></label>
-          <label class="cty">المدينة<span class="row" style="flex-wrap:nowrap;gap:6px"><input id="city" value="نابلس" aria-label="المدينة"><button class="sm" id="getWeather">هات الجو</button></span></label>
+          <label class="cty">المدينة<span class="row" style="flex-wrap:nowrap;gap:6px"><input id="city" value="الرياض" aria-label="المدينة"><button class="sm" id="getWeather">هات الجو</button></span></label>
         </div>
+        <div class="avd" style="flex-wrap:wrap"><span>الطبقة فوق القميص</span><span class="seg" id="layerSeg"></span></div>
         <label class="avd">ماتكررش قطعة اتلبست في آخر
           <select id="avoid"><option value="1">يوم</option><option value="2">يومين</option><option value="3" selected>3 أيام</option><option value="5">5 أيام</option><option value="7">أسبوع</option></select>
         </label>
@@ -328,6 +329,7 @@ nav button[aria-selected=true] .bd{background:var(--bg);color:var(--ink)}
       </div>
       <div class="stagewrap">
         <div class="stage" id="stage"></div>
+        <div class="tryon" id="layerBar" hidden></div>
         <div class="tryon" id="tryBar" hidden>
           <span class="seg" id="glassSeg"></span>
           <button id="tryBtn">صورة بالـAI</button>
@@ -514,7 +516,7 @@ async function loadState(){
   setStatus('بفتح الدولاب...');
   try{const s=await api('/api/state');items=s.items||[];wish=s.wish||[];worn=s.worn||{};PROFILE=s.profile||{};LOC.pick={};$('adminTab').hidden=!s.isAdmin;$('who').textContent=s.email||'';$('logout').hidden=false;$('myPhotos').hidden=false;
     if((!PROFILE.face||!PROFILE.body)&&!sessionStorage.getItem('dolaby-onb-later'))openOnb();
-    setStatus(items.length?'':'الدولاب فاضي. ابدأ من «حلّل صور».');renderAll()}
+    setStatus(items.length?'':'الدولاب فاضي. ابدأ من «حلّل صور».');renderAll();if(!window.wxOnce){window.wxOnce=1;$('getWeather').click()}}
   catch(e){if(e.code!=='auth')setStatus('مش قادر أوصل للسيرفر. اتأكد من النت وجرّب تاني.')}
 }
 function logout(silent){if(!silent&&TOKEN)api('/api/logout',{method:'POST'}).catch(()=>{});TOKEN='';try{localStorage.removeItem('dolaby-token');sessionStorage.removeItem('dolaby-token')}catch{}PROFILE={};$('myPhotos').hidden=true;$('placeWrap').hidden=true;$('adminTab').hidden=true;ADM=null;items=[];wish=[];worn={};renderAll();$('who').textContent='';$('logout').hidden=true;$('auth').hidden=false}
@@ -617,8 +619,8 @@ $('onbSave').onclick=async()=>{
   catch(err){$('onbErr').textContent=err.message||'ماعرفتش أحفظ، جرّب تاني.'}
   b.disabled=false};
 function initStore(){if(TOKEN){$('auth').hidden=true;loadState()}else{$('auth').hidden=false;setStatus('')}}
-$('getWeather').onclick=async()=>{const b=$('getWeather');b.disabled=true;try{const w=await api('/api/weather?city='+encodeURIComponent($('city').value.trim()));$('temp').value=w.temp;$('why').textContent=`${w.city}: من ${Math.round(w.min)}° لـ ${Math.round(w.max)}°.`;try{localStorage.setItem('wardrobe-temp',w.temp);localStorage.setItem('dolaby-city',$('city').value)}catch{}}catch(e){$('why').textContent=e.message||'مش قادر أجيب الجو.'}b.disabled=false};
-try{const c=localStorage.getItem('dolaby-city');if(c)$('city').value=c}catch{}
+$('getWeather').onclick=async()=>{const b=$('getWeather');b.disabled=true;try{const w=await api('/api/weather?city='+encodeURIComponent($('city').value.trim()));$('temp').value=w.temp;$('why').textContent=`${w.city}: من ${Math.round(w.min)}° لـ ${Math.round(w.max)}°.`;try{localStorage.setItem('wardrobe-temp',w.temp);localStorage.setItem('dolaby-city2',$('city').value)}catch{}}catch(e){$('why').textContent=e.message||'مش قادر أجيب الجو.'}b.disabled=false};
+try{const c=localStorage.getItem('dolaby-city2');if(c)$('city').value=c}catch{}
 
 /* ---------- image helpers ---------- */
 function loadImg(file){return new Promise((ok,no)=>{const i=new Image();i.onload=()=>ok(i);i.onerror=no;i.src=URL.createObjectURL(file)})}
@@ -777,6 +779,16 @@ function dupNotice(box,err,retry){box.replaceChildren(h('span',{class:'dupbox'},
 let current=null,lastKey='';
 function recentWorn(days){const cut=Date.now()-days*864e5,ids=new Set();for(const d in worn)if(new Date(d).getTime()>cut)for(const id of worn[d]||[])ids.add(id);return items.filter(i=>ids.has(i.id))}
 function byCat(list){const by={};for(const it of list)(by[it.category]??=[]).push(it);return by}
+let LP='auto';try{LP=localStorage.getItem('dolaby-layer')||'auto'}catch{}
+function renderLayerSeg(){$('layerSeg').replaceChildren(...[['auto','تلقائي'],['none','من غير'],['jacket','جاكت'],['vest','فيست']].map(([k,t])=>h('button',{'aria-pressed':LP===k,onclick:()=>{LP=k;try{localStorage.setItem('dolaby-layer',k)}catch{}renderLayerSeg();if(current)suggest()}},t)))}
+renderLayerSeg();
+function renderLayerBar(){const bar=$('layerBar');if(!current){bar.hidden=true;return}
+  const by=byCat(here(items).filter(i=>!i.dirty)),c=current,cands=[...(by.jacket||[]),...(by.vest||[])].map(x=>({x,s:lookScore(c.sh,c.pa,c.so,x)})).sort((a,b)=>b.s-a.s).slice(0,5);
+  if(!cands.length){bar.hidden=true;return}
+  const pick=x=>{current.la=x;current.key=[current.sh,current.pa,current.so,x].map(y=>y?.id).join();lastKey=current.key;TRY=null;renderStage()};
+  bar.hidden=false;bar.replaceChildren(h('span',{class:'muted',style:'flex-basis:100%;text-align:center'},'الجواكت اللي تنفع مع الطقم ده، اختار:'),
+    h('button',{class:'sm','aria-pressed':!c.la,onclick:()=>pick(null)},'من غير'),
+    ...cands.map(({x})=>h('button',{class:'sm','aria-pressed':c.la?.id===x.id,title:x.desc||CATS[x.category],style:'display:inline-flex;align-items:center;gap:6px;padding:2px 10px 2px 4px',onclick:()=>pick(x)},h('img',{src:src(x),alt:'',style:'width:34px;height:34px;object-fit:contain;border-radius:8px;background:var(--soft)'}),CATS[x.category]+' '+cname(x.color))))}
 function suggest(){
   const by=byCat(here(items).filter(i=>!i.dirty)),miss=['shirt','pants','shoes'].filter(c=>!by[c]?.length);
   if(miss.length){current=null;renderStage(miss);return}
@@ -785,8 +797,10 @@ function suggest(){
   else if(t<14){layer='jacket';why=`الجو برد (${t}°)، فلازم جاكت أو كنزة.`}
   else if(t<20){layer=Math.random()<.5?'vest':'jacket';why=`الجو لطيف (${t}°)، طبقة خفيفة تكفي.`}
   else why=`الجو دافي (${t}°)، قميص بس.`;
-  if(layer&&!by[layer]?.length)layer=by.jacket?.length?'jacket':by.vest?.length?'vest':null;
-  if(!isNaN(t)&&t<20&&!layer)why+=' بس معندكش جاكت ولا فيست في الدولاب، شوف «ناقصني إيه».';
+  if(LP==='none'){layer=null;why='من غير جاكت زي ما اخترت.'}else if(LP==='jacket'||LP==='vest'){layer=LP;why=(LP==='jacket'?'جاكت':'فيست')+' زي ما اخترت.'}
+  if(layer&&!by[layer]?.length)layer=LP!=='auto'?null:by.jacket?.length?'jacket':by.vest?.length?'vest':null;
+  if(LP!=='none'&&LP!=='auto'&&!layer)why+=' بس معندكش '+(LP==='jacket'?'جاكت':'فيست')+' متاح في الدولاب.';
+  if(LP==='auto'&&!isNaN(t)&&t<20&&!layer)why+=' بس معندكش جاكت ولا فيست في الدولاب، شوف «ناقصني إيه».';
   const rec=recentWorn(+$('avoid').value),isRec=x=>x&&rec.some(r=>r.id===x.id||lookalike(r,x));
   let best=null;
   for(const sh of by.shirt)for(const pa of by.pants)for(const so of by.shoes)for(const la of layer?by[layer]:[null]){
@@ -806,7 +820,7 @@ function fig(it,label){return h('figure',{},h('img',{src:src(it),alt:label}),h('
 let GLASS='none',TRY=null;
 const GLASSES=[['none','من غير نظارة'],['eye','نظارة نظر'],['sun','نظارة شمس']];
 function renderTry(){
-  $('tryBar').hidden=!current;
+  $('tryBar').hidden=!current;renderLayerBar();
   $('glassSeg').replaceChildren(...GLASSES.map(([k,t])=>h('button',{'aria-pressed':GLASS===k,onclick:()=>{GLASS=k;renderStage()}},t)));
 }
 async function tryOn(fresh){
