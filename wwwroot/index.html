@@ -177,8 +177,10 @@ label.drop input{position:absolute;opacity:0;width:1px;height:1px}
 .dupbox img{width:44px;height:44px;object-fit:contain;border-radius:8px;background:var(--soft)}
 .stagewrap{display:grid;gap:12px}
 .tryon{display:flex;gap:8px;flex-wrap:wrap;align-items:center;justify-content:center;background:var(--panel);border-radius:18px;padding:12px;box-shadow:var(--shadow)}
-.tryres{display:grid;gap:8px;justify-items:center}
-.tryres img{width:min(420px,100%);border-radius:18px;box-shadow:var(--shadow)}
+.tryres{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;justify-items:center;min-width:0}
+.tryres img{width:min(420px,100%);max-height:min(560px,58vh);object-fit:contain;border-radius:18px;box-shadow:var(--shadow)}
+.mdlbox{width:100%;height:min(560px,58vh);display:flex;justify-content:center}
+.mdlbox canvas{width:100%;height:100%;object-fit:contain;border-radius:18px;box-shadow:var(--shadow)}
 .spin{width:18px;height:18px;border-radius:50%;border:3px solid var(--line);border-top-color:var(--accent);animation:sp 1s linear infinite;display:inline-block;vertical-align:-4px}
 @keyframes sp{to{transform:rotate(360deg)}}
 .note{font-size:13px;color:var(--muted);margin-top:24px}
@@ -826,9 +828,9 @@ function renderStage(miss){
   if(!v)setTimeout(freeH,300);
   if(v){const keepShoes=v.shoe&&dE(v.shoe,so.color)<35;const box=h('div',{class:'tryres'},h('span',{class:'muted'},h('span',{class:'spin'}),' بيلبّسك...'));st.append(box);const myKey=current.key+GLASS;
     modelAssets(v).then(({img,seg})=>{if(!current||current.key+GLASS!==myKey)return;const cv=renderModel(img,seg,{shirt:sh.color,pants:pa.color,shoes:keepShoes?null:so.color,belt:be?.color||null,layer:la?.color||null});
-      cv.style.cssText='display:block;margin:0 auto;max-width:100%;max-height:min(640px,62vh);width:auto;height:auto;border-radius:18px;box-shadow:var(--shadow)';cv.setAttribute('role','img');cv.setAttribute('aria-label','إنت لابس طقم النهارده');
+      cv.setAttribute('role','img');cv.setAttribute('aria-label','إنت لابس طقم النهارده');
       const strip=h('div',{class:'row',style:'justify-content:center'},...[la,sh,pa,be,so].filter(Boolean).map(x=>h('img',{src:src(x),alt:x.desc||CATS[x.category],title:x.desc||'',style:'width:54px;height:54px;object-fit:contain;border-radius:10px;background:var(--soft)'})));
-      box.replaceChildren(...[cv,strip,(GLASS!=='none'&&v.glasses!==GLASS)?h('small',{class:'muted'},'مفيش صورة موديل بالنظارة دي، ارفعها من «صوري».'):null].filter(Boolean));requestAnimationFrame(freeH)}).catch(()=>{box.textContent='ماعرفتش أحمّل صورة الموديل.';freeH()});
+      box.replaceChildren(...[h('div',{class:'mdlbox'},cv),strip,(GLASS!=='none'&&v.glasses!==GLASS)?h('small',{class:'muted'},'مفيش صورة موديل بالنظارة دي، ارفعها من «صوري».'):null].filter(Boolean));requestAnimationFrame(freeH)}).catch(()=>{box.textContent='ماعرفتش أحمّل صورة الموديل.';freeH()});
     return}
   look.append(la?h('div',{class:'pair'},fig(la,CATS[la.category]),fig(sh,'قميص تحته')):fig(sh,CATS.shirt),fig(pa,CATS.pants),be?fig(be,CATS.belt):null,fig(so,CATS.shoes));st.append(look);
 }
