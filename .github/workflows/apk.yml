@@ -13,10 +13,11 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: '17' }
-      - uses: android-actions/setup-android@v3
       - name: Build
         working-directory: android
-        run: chmod +x gradlew && ./gradlew --no-daemon assembleDebug
+        run: |
+          echo "sdk.dir=$ANDROID_HOME" > local.properties
+          chmod +x gradlew && ./gradlew --no-daemon assembleDebug
       - name: Publish
         env: { GH_TOKEN: '${{ github.token }}' }
         run: |
