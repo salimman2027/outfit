@@ -11,13 +11,19 @@ using Microsoft.AspNetCore.StaticFiles;
 using Microsoft.Data.SqlClient;
 using System.Net;
 using System.Net.Mail;
+using Microsoft.AspNetCore.DataProtection;
 
 var builder = WebApplication.CreateBuilder(args);
 builder.Services.Configure<IISServerOptions>(o => o.MaxRequestBodySize = 20 * 1024 * 1024);
 builder.Services.Configure<FormOptions>(o => o.MultipartBodyLengthLimit = 20 * 1024 * 1024);
+// مفاتيح الـ AI بتتخزن مشفّرة في الداتا بيز؛ مفتاح التشفير نفسه في App_Data/keys (مش بيتمسح مع الـ deploy)
+builder.Services.AddDataProtection()
+    .PersistKeysToFileSystem(new DirectoryInfo(Path.Combine(builder.Environment.ContentRootPath, "App_Data", "keys")))
+    .SetApplicationName("dolaby");
 var app = builder.Build();
 
 var cfg = app.Configuration;
+Settings.Prot = app.Services.GetRequiredService<IDataProtectionProvider>().CreateProtector("dolaby.ai-keys");
 App.ConnStr = cfg.GetConnectionString("Default") ?? "";
 if (string.IsNullOrWhiteSpace(App.ConnStr))
 {
@@ -237,7 +243,8 @@ app.MapGet("/api/state", async (HttpContext ctx) =>
     var worn = new Dictionary<string, string[]>();
     await using (var r = await Db.Cmd(c, "SELECT day, ids FROM dl_worn WHERE user_id=@u", ("@u", uid)).ExecuteReaderAsync())
         while (await r.ReadAsync()) worn[r.GetString(0)] = JsonSerializer.Deserialize<string[]>(r.GetString(1)) ?? Array.Empty<string>();
-    return Results.Json(new { email, profile, items, wish, worn });
+    var isAdmin = await App.IsAdmin(uid);
+    return Results.Json(new { email, isAdmin, profile, items, wish, worn });
 });
 
 app.MapPost("/api/images", async (HttpContext ctx) =>
@@ -325,6 +332,43 @@ DELETE FROM dl_worn WHERE user_id=@u AND day<@min;",
     return Results.Json(new { ok = true });
 });
 
+// ---------- الإدارة: إعدادات الذكاء الاصطناعي (أول حساب اتسجل = الأدمن) ----------
+app.MapGet("/api/admin/settings", async (HttpContext ctx) =>
+{
+    await App.RequireAdmin(ctx);
+    return Results.Json(Settings.Public());
+});
+
+app.MapPut("/api/admin/settings", async (HttpContext ctx, AdminReq b) =>
+{
+    await App.RequireAdmin(ctx);
+    if (b.Provider != null && Settings.Providers.Contains(b.Provider)) await Settings.Save("provider", b.Provider);
+    if (b.Models != null)
+        foreach (var (p, m) in b.Models)
+            if (Settings.Providers.Contains(p) && m != null && Regex.IsMatch(m.Trim(), @"^[A-Za-z0-9._:\-/]{2,80}$")) await Settings.Save("model_" + p, m.Trim());
+    if (b.Keys != null)
+        foreach (var (p, k) in b.Keys)
+            if (Settings.Providers.Contains(p) && k != null)
+            {
+                var key = k.Trim();
+                if (key == "") await Settings.Delete("key_" + p);               // فاضي = امسح المفتاح
+                else if (key.Length is >= 10 and <= 300) await Settings.Save("key_" + p, Settings.Prot!.Protect(key));
+            }
+    if (b.Daily is >= 1 and <= 1000) await Settings.Save("daily", b.Daily.Value.ToString());
+    if (b.AllowSignup != null) await Settings.Save("allow_signup", b.AllowSignup.Value ? "1" : "0");
+    await Settings.Load();
+    return Results.Json(Settings.Public());
+});
+
+app.MapPost("/api/admin/test", async (HttpContext ctx, TestReq b) =>
+{
+    await App.RequireAdmin(ctx);
+    var p = Settings.Providers.Contains(b.Provider ?? "") ? b.Provider! : Settings.Provider;
+    var sw = System.Diagnostics.Stopwatch.StartNew();
+    var text = await Ai.AskRaw("Reply with exactly this JSON and nothing else: {\"ok\":true}", null, null, 200, p);
+    return Results.Json(new { ok = text.Contains("ok"), ms = sw.ElapsedMilliseconds, model = Settings.ModelFor(p), reply = App.Cut(text.Trim(), 120) });
+});
+
 // ---------- Claude ----------
 app.MapPost("/api/analyze", async (HttpContext ctx) =>
 {
@@ -333,12 +377,7 @@ app.MapPost("/api/analyze", async (HttpContext ctx) =>
     var mime = App.ImageMime(buf) ?? throw new ApiError(415, "الملف مش صورة.");
     if (!await Db.UseOnce(uid)) return Err(429, $"خلصت التحليلات بتاعة النهارده ({App.Daily}). كمّل بكرة.");
     if (App.Mock) return Results.Json(new { items = Claude.Clean(JsonDocument.Parse(Claude.MockPieces).RootElement) });
-    var content = new object[]
-    {
-        new { type = "image", source = new { type = "base64", media_type = mime, data = Convert.ToBase64String(buf) } },
-        new { type = "text", text = Claude.VisionPrompt },
-    };
-    var res = await Claude.Ask(content, 2000);
+    var res = await Ai.Ask(Claude.VisionPrompt, buf, mime, 2000);
     return Results.Json(new { items = res is JsonElement e && e.TryGetProperty("items", out var arr) ? Claude.Clean(arr) : new List<object>() });
 });
 
@@ -351,7 +390,7 @@ app.MapPost("/api/advice", async (HttpContext ctx, AdviceReq b) =>
     var prompt = $"You are a men's personal stylist. Here is the user's wardrobe:\n{(inv == "" ? "(فاضي)" : inv)}\n\nItems they liked in photos but don't own:\n{(liked == "" ? "(مفيش)" : liked)}\n\n" +
         "Recommend the 4 most valuable pieces to buy next: fill real gaps, add variety (avoid near-duplicates of what they own), and combine with many existing pieces. " +
         "Allowed categories: shirt, jacket, vest, pants, shoes, belt. Reply ONLY JSON: {\"items\":[{\"category\":\"shirt|jacket|vest|pants|shoes|belt\",\"color_name\":\"اسم اللون بالعربي\",\"title\":\"اسم القطعة بالعامية المصرية\",\"why\":\"سبب في جملة قصيرة بالعامية المصرية\"}]}";
-    var res = await Claude.Ask(new object[] { new { type = "text", text = prompt } }, 1200);
+    var res = await Ai.Ask(prompt, null, null, 1200);
     var outList = new List<object>();
     if (res is JsonElement e && e.TryGetProperty("items", out var arr) && arr.ValueKind == JsonValueKind.Array)
         foreach (var x in arr.EnumerateArray().Take(6))
@@ -392,6 +431,8 @@ record AuthReq(string? Email, string? Password, bool? Remember);
 record ForgotReq(string? Email);
 record ResetReq(string? Token, string? Password);
 record ProfileReq(string? Face, string? Body);
+record AdminReq(string? Provider, Dictionary<string, string?>? Models, Dictionary<string, string?>? Keys, int? Daily, bool? AllowSignup);
+record TestReq(string? Provider);
 record ItemReq(string? Kind, string? Category, string? Color, string? Pattern, string? Desc, string? Image, string? Source);
 record PatchReq(string? Kind, string? Category);
 record WornReq(string? Day, List<string>? Ids);
@@ -444,6 +485,7 @@ static class App
             if (DateTime.UtcNow - lastTry < TimeSpan.FromSeconds(10)) return false;
             lastTry = DateTime.UtcNow;
             await Db.EnsureSchema();
+            await Settings.Load();
             Ready = true; SetupError = null;
             return true;
         }
@@ -493,6 +535,16 @@ static class App
         return await Db.Cmd(c, "SELECT user_id FROM dl_sessions WHERE token=@t AND (expires IS NULL OR expires > SYSUTCDATETIME())", ("@t", t)).ExecuteScalarAsync() as string;
     }
     public static async Task<string> RequireUser(HttpContext ctx) => await UserOf(ctx) ?? throw new ApiError(401, "لازم تسجل دخول.");
+    public static async Task<bool> IsAdmin(string uid)
+    {
+        await using var c = await Db.Open();
+        return await Db.Cmd(c, "SELECT TOP 1 id FROM dl_users ORDER BY created, id").ExecuteScalarAsync() as string == uid;
+    }
+    public static async Task<string> RequireAdmin(HttpContext ctx)
+    {
+        var uid = await RequireUser(ctx);
+        return await IsAdmin(uid) ? uid : throw new ApiError(403, "الصفحة دي للأدمن بس.");
+    }
 
     public static async Task<byte[]> ReadBody(HttpContext ctx, int limit)
     {
@@ -512,6 +564,141 @@ static class App
         if (b[0] == 0x89 && b[1] == 0x50 && b[2] == 0x4E && b[3] == 0x47) return "image/png";
         if (Encoding.ASCII.GetString(b, 0, 4) == "RIFF" && Encoding.ASCII.GetString(b, 8, 4) == "WEBP") return "image/webp";
         return null;
+    }
+}
+
+static class Settings
+{
+    public static readonly string[] Providers = { "claude", "gemini", "openai" };
+    public static readonly Dictionary<string, string> Labels = new() { ["claude"] = "Claude", ["gemini"] = "Gemini", ["openai"] = "ChatGPT" };
+    static readonly Dictionary<string, string> DefaultModels = new() { ["claude"] = "claude-sonnet-5-5", ["gemini"] = "gemini-2.5-flash", ["openai"] = "gpt-5-mini" };
+    public static IDataProtector? Prot;
+    public static string Provider = "claude";
+    static Dictionary<string, string> models = new(), keys = new();
+
+    public static string ModelFor(string p) => models.TryGetValue(p, out var m) ? m : p == "claude" && App.Model != "" ? App.Model : DefaultModels[p];
+    public static string KeyFor(string p) => keys.TryGetValue(p, out var k) ? k : p == "claude" ? App.ApiKey : "";
+    static string Mask(string k) => k.Length < 8 ? "••••" : "••••" + k[^4..];
+
+    public static object Public() => new
+    {
+        provider = Provider, daily = App.Daily, allowSignup = App.AllowSignup,
+        providers = Providers.Select(p => new
+        {
+            id = p, label = Labels[p], model = ModelFor(p),
+            key = KeyFor(p) == "" ? null : Mask(KeyFor(p)),
+            keySource = keys.ContainsKey(p) ? "dashboard" : KeyFor(p) != "" ? "config" : "none",
+        }),
+    };
+
+    public static async Task Load()
+    {
+        await using var c = await Db.Open();
+        var all = new Dictionary<string, string>();
+        await using (var r = await Db.Cmd(c, "SELECT k, v FROM dl_settings").ExecuteReaderAsync())
+            while (await r.ReadAsync()) all[r.GetString(0)] = r.GetString(1);
+        models = new(); keys = new();
+        foreach (var p in Providers)
+        {
+            if (all.TryGetValue("model_" + p, out var m)) models[p] = m;
+            if (all.TryGetValue("key_" + p, out var k)) { try { keys[p] = Prot!.Unprotect(k); } catch { /* مفتاح التشفير اتغيّر: لازم يتحط تاني */ } }
+        }
+        if (all.TryGetValue("provider", out var pr) && Providers.Contains(pr)) Provider = pr;
+        if (all.TryGetValue("daily", out var d) && int.TryParse(d, out var dn)) App.Daily = dn;
+        if (all.TryGetValue("allow_signup", out var a)) App.AllowSignup = a == "1";
+    }
+    public static async Task Save(string k, string v)
+    {
+        await using var c = await Db.Open();
+        await Db.Cmd(c, "UPDATE dl_settings SET v=@v WHERE k=@k; IF @@ROWCOUNT=0 INSERT INTO dl_settings(k,v) VALUES(@k,@v);", ("@k", k), ("@v", v)).ExecuteNonQueryAsync();
+    }
+    public static async Task Delete(string k)
+    {
+        await using var c = await Db.Open();
+        await Db.Cmd(c, "DELETE FROM dl_settings WHERE k=@k", ("@k", k)).ExecuteNonQueryAsync();
+    }
+}
+
+// موديل واحد بنكلمه حسب الإعدادات: Claude أو Gemini أو ChatGPT
+static class Ai
+{
+    static readonly JsonSerializerOptions Raw = new();
+
+    public static async Task<JsonElement?> Ask(string prompt, byte[]? img, string? mime, int maxTokens)
+    {
+        var text = await AskRaw(prompt, img, mime, maxTokens, null);
+        var m = Regex.Match(text, @"\{[\s\S]*\}");
+        if (!m.Success) return null;
+        try { using var j = JsonDocument.Parse(m.Value); return j.RootElement.Clone(); } catch { return null; }
+    }
+
+    public static async Task<string> AskRaw(string prompt, byte[]? img, string? mime, int maxTokens, string? provider)
+    {
+        var p = provider ?? Settings.Provider;
+        var key = Settings.KeyFor(p); var model = Settings.ModelFor(p); var label = Settings.Labels[p];
+        if (string.IsNullOrWhiteSpace(key) || key.StartsWith("PUT-")) throw new ApiError(503, $"مفيش مفتاح API لـ {label}. حطه من «الإدارة».");
+        using var req = new HttpRequestMessage(HttpMethod.Post, p switch
+        {
+            "openai" => "https://api.openai.com/v1/chat/completions",
+            "gemini" => $"https://generativelanguage.googleapis.com/v1beta/models/{Uri.EscapeDataString(model)}:generateContent",
+            _ => "https://api.anthropic.com/v1/messages",
+        });
+        var b64 = img == null ? null : Convert.ToBase64String(img);
+        if (p == "openai")
+        {
+            req.Headers.Add("Authorization", "Bearer " + key);
+            var parts = new List<object> { new { type = "text", text = prompt } };
+            if (b64 != null) parts.Add(new { type = "image_url", image_url = new { url = $"data:{mime};base64,{b64}" } });
+            req.Content = JsonContent.Create(new { model, max_completion_tokens = maxTokens * 3, messages = new[] { new { role = "user", content = parts } } }, options: Raw);
+        }
+        else if (p == "gemini")
+        {
+            req.Headers.Add("x-goog-api-key", key);
+            var parts = new List<object>();
+            if (b64 != null) parts.Add(new { inline_data = new { mime_type = mime, data = b64 } });
+            parts.Add(new { text = prompt });
+            req.Content = JsonContent.Create(new { contents = new[] { new { role = "user", parts } }, generationConfig = new { maxOutputTokens = maxTokens * 4 } }, options: Raw);
+        }
+        else
+        {
+            req.Headers.Add("x-api-key", key);
+            req.Headers.Add("anthropic-version", "2023-06-01");
+            var content = new List<object>();
+            if (b64 != null) content.Add(new { type = "image", source = new { type = "base64", media_type = mime, data = b64 } });
+            content.Add(new { type = "text", text = prompt });
+            req.Content = JsonContent.Create(new { model, max_tokens = maxTokens, messages = new[] { new { role = "user", content } } }, options: Raw);
+        }
+        using var res = await App.Http.SendAsync(req);
+        var body = await res.Content.ReadAsStringAsync();
+        if (!res.IsSuccessStatusCode)
+        {
+            Console.Error.WriteLine($"{label} API {(int)res.StatusCode}: {App.Cut(body, 400)}");
+            var why = (int)res.StatusCode switch
+            {
+                401 or 403 => "المفتاح غلط أو مالوش صلاحية",
+                404 => $"اسم الموديل «{model}» مش موجود",
+                429 => "الرصيد أو الحد خلص",
+                400 => "الطلب اترفض (غالباً اسم الموديل أو الرصيد)",
+                _ => "الخدمة مش متاحة دلوقتي",
+            };
+            throw new ApiError(502, $"{label}: {why} ({(int)res.StatusCode}).");
+        }
+        using var doc = JsonDocument.Parse(body);
+        var root = doc.RootElement; var sb = new StringBuilder();
+        if (p == "openai")
+        {
+            if (root.TryGetProperty("choices", out var ch) && ch.GetArrayLength() > 0 && ch[0].GetProperty("message").TryGetProperty("content", out var ct) && ct.ValueKind == JsonValueKind.String)
+                sb.Append(ct.GetString());
+        }
+        else if (p == "gemini")
+        {
+            if (root.TryGetProperty("candidates", out var cs) && cs.GetArrayLength() > 0 && cs[0].TryGetProperty("content", out var cc) && cc.TryGetProperty("parts", out var ps))
+                foreach (var part in ps.EnumerateArray()) if (part.TryGetProperty("text", out var t)) sb.Append(t.GetString());
+        }
+        else if (root.TryGetProperty("content", out var arr))
+            foreach (var part in arr.EnumerateArray())
+                if (part.TryGetProperty("type", out var t) && t.GetString() == "text") sb.Append(part.GetProperty("text").GetString());
+        return sb.ToString();
     }
 }
 
@@ -615,6 +802,7 @@ IF OBJECT_ID('dbo.dl_resets') IS NULL CREATE TABLE dbo.dl_resets(
 IF COL_LENGTH('dbo.dl_sessions','expires') IS NULL ALTER TABLE dbo.dl_sessions ADD expires DATETIME2 NULL;
 IF COL_LENGTH('dbo.dl_users','face_image') IS NULL ALTER TABLE dbo.dl_users ADD face_image CHAR(24) NULL;
 IF COL_LENGTH('dbo.dl_users','body_image') IS NULL ALTER TABLE dbo.dl_users ADD body_image CHAR(24) NULL;
+IF OBJECT_ID('dbo.dl_settings') IS NULL CREATE TABLE dbo.dl_settings(k NVARCHAR(50) NOT NULL PRIMARY KEY, v NVARCHAR(MAX) NOT NULL);
 ").ExecuteNonQueryAsync();
         // جلسات قديمة منتهية
         await Cmd(c, "DELETE FROM dl_sessions WHERE expires < SYSUTCDATETIME()").ExecuteNonQueryAsync();

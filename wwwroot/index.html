@@ -146,6 +146,19 @@ label.drop input{position:absolute;opacity:0;width:1px;height:1px}
 .maker .prev .ph{display:grid;place-items:center;color:var(--muted);font-size:14px}
 .maker input[type=color]{width:56px;height:44px;padding:2px;border-radius:12px}
 @media(max-width:600px){.maker{grid-template-columns:minmax(0,1fr)}.maker .prev{order:-1;max-width:240px;margin:auto}}
+.ai{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px;margin:12px 0 18px}
+.aicard{background:var(--panel);border-radius:20px;padding:18px;box-shadow:var(--shadow);display:grid;gap:10px;border:2px solid transparent;align-content:start}
+.aicard.on{border-color:var(--accent)}
+.aicard header{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.aicard header b{font-size:19px}
+.aicard label{display:grid;gap:4px;font-weight:600;font-size:14px}
+.aicard .use{display:flex;gap:8px;align-items:center;font-weight:700;cursor:pointer}
+.aicard .use input{width:20px;height:20px;min-height:0;accent-color:var(--accent)}
+.tag{font-size:12px;padding:2px 10px;border-radius:999px;background:var(--soft);color:var(--muted);font-weight:600}
+.tag.ok{color:var(--ok)}.tag.bad{color:var(--danger)}
+.res{font-size:13px;min-height:1.3em;margin:0;overflow-wrap:anywhere}
+.admrow{display:flex;gap:16px;flex-wrap:wrap;align-items:end;background:var(--panel);border-radius:20px;padding:18px;box-shadow:var(--shadow)}
+.admrow label{display:grid;gap:4px;font-weight:600}
 .note{font-size:13px;color:var(--muted);margin-top:24px}
 @media(max-width:760px){.today,.split,.shop{grid-template-columns:minmax(0,1fr)}.stage{min-height:300px}}
 @media(prefers-reduced-motion:no-preference){.look figure{animation:rise .45s ease both}.look figure:nth-child(2){animation-delay:.08s}.look figure:nth-child(3){animation-delay:.16s}@keyframes rise{from{opacity:0;transform:translateY(12px)}}}
@@ -203,6 +216,7 @@ label.drop input{position:absolute;opacity:0;width:1px;height:1px}
     <button role="tab" aria-selected="false" data-v="split">حلّل صور</button>
     <button role="tab" aria-selected="false" data-v="closet">دولابي <span id="count"></span></button>
     <button role="tab" aria-selected="false" data-v="shop">ناقصني إيه</button>
+    <button role="tab" aria-selected="false" data-v="admin" id="adminTab" hidden>الإدارة</button>
   </nav>
   <div class="status" id="status" aria-live="polite">بفتح الدولاب...</div>
 </header>
@@ -299,6 +313,17 @@ label.drop input{position:absolute;opacity:0;width:1px;height:1px}
       </div>
     </div>
   </section>
+  <section class="view" id="v-admin">
+    <h2>إعدادات الذكاء الاصطناعي</h2>
+    <p class="muted" style="margin-top:-6px">اختار الموديل اللي بيحلل الصور ويرشّح المشتريات، وحط مفتاحه. المفاتيح بتتخزن مشفّرة، ومش بتظهر تاني بعد الحفظ.</p>
+    <div class="ai" id="aiCards"></div>
+    <div class="admrow">
+      <label>عدد التحليلات لكل مستخدم في اليوم<input type="number" id="admDaily" min="1" max="1000" style="width:140px"></label>
+      <label class="row" style="gap:8px;cursor:pointer"><input type="checkbox" id="admSignup" style="width:20px;height:20px;min-height:0;accent-color:var(--accent)"> السماح بالتسجيل الجديد</label>
+      <button class="primary" id="admSave">احفظ الإعدادات</button>
+      <span class="muted" id="admStatus" aria-live="polite"></span>
+    </div>
+  </section>
   <p class="note">صورك ودولابك متخزنين على السيرفر في حسابك، وماحدش غيرك يشوفهم. التقسيم بالمربعات تقريبي؛ تقدر تعدّل أي مربع قبل الحفظ. «شبهها» = نفس النوع ولون قريب جداً.</p>
 </main>
 
@@ -355,12 +380,12 @@ async function removeDoc(it){await api('/api/items/'+it.id,{method:'DELETE'});it
 async function putWorn(){const d=today();await api('/api/worn',{method:'PUT',body:JSON.stringify({day:d,ids:worn[d]||[]})});renderAll()}
 async function loadState(){
   setStatus('بفتح الدولاب...');
-  try{const s=await api('/api/state');items=s.items||[];wish=s.wish||[];worn=s.worn||{};PROFILE=s.profile||{};$('who').textContent=s.email||'';$('logout').hidden=false;$('myPhotos').hidden=false;
+  try{const s=await api('/api/state');items=s.items||[];wish=s.wish||[];worn=s.worn||{};PROFILE=s.profile||{};$('adminTab').hidden=!s.isAdmin;$('who').textContent=s.email||'';$('logout').hidden=false;$('myPhotos').hidden=false;
     if((!PROFILE.face||!PROFILE.body)&&!sessionStorage.getItem('dolaby-onb-later'))openOnb();
     setStatus(items.length?'':'الدولاب فاضي. ابدأ من «حلّل صور».');renderAll()}
   catch(e){if(e.code!=='auth')setStatus('مش قادر أوصل للسيرفر. اتأكد من النت وجرّب تاني.')}
 }
-function logout(silent){if(!silent&&TOKEN)api('/api/logout',{method:'POST'}).catch(()=>{});TOKEN='';try{localStorage.removeItem('dolaby-token');sessionStorage.removeItem('dolaby-token')}catch{}PROFILE={};$('myPhotos').hidden=true;items=[];wish=[];worn={};renderAll();$('who').textContent='';$('logout').hidden=true;$('auth').hidden=false}
+function logout(silent){if(!silent&&TOKEN)api('/api/logout',{method:'POST'}).catch(()=>{});TOKEN='';try{localStorage.removeItem('dolaby-token');sessionStorage.removeItem('dolaby-token')}catch{}PROFILE={};$('myPhotos').hidden=true;$('adminTab').hidden=true;ADM=null;items=[];wish=[];worn={};renderAll();$('who').textContent='';$('logout').hidden=true;$('auth').hidden=false}
 $('logout').onclick=()=>logout();
 {let mode='login';
 const show=(id,on)=>{$(id).hidden=!on};
@@ -715,8 +740,43 @@ $('askClaude').onclick=async()=>{
   btn.disabled=false;
 };
 
+/* ---------- admin: AI provider settings ---------- */
+const MODEL_HINTS={claude:['claude-sonnet-5-5','claude-opus-5-5','claude-haiku-5-5'],gemini:['gemini-2.5-flash','gemini-2.5-pro','gemini-3.6-flash'],openai:['gpt-5-mini','gpt-5','gpt-4.1']};
+const KEY_LINKS={claude:'https://platform.claude.com/settings/keys',gemini:'https://aistudio.google.com/apikey',openai:'https://platform.openai.com/api-keys'};
+let ADM=null;
+function admRender(){
+  if(!ADM)return;$('admDaily').value=ADM.daily;$('admSignup').checked=ADM.allowSignup;
+  $('aiCards').replaceChildren(...ADM.providers.map(p=>{
+    const keyIn=h('input',{type:'password',id:'k_'+p.id,dir:'ltr',autocomplete:'off',placeholder:p.key?`محفوظ ${p.key}`:'الصق المفتاح هنا','aria-label':'مفتاح '+p.label});
+    const eyeB=h('button',{type:'button',class:'eye','aria-label':'اظهر المفتاح',onclick:()=>{keyIn.type=keyIn.type==='password'?'text':'password'}},h('span',{},'👁'));
+    eyeB.replaceChildren();eyeB.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>';
+    const res=h('p',{class:'res muted',id:'r_'+p.id});
+    const dl=h('datalist',{id:'dl_'+p.id},...MODEL_HINTS[p.id].map(m=>h('option',{value:m})));
+    return h('div',{class:'aicard'+(ADM.provider===p.id?' on':'')},
+      h('header',{},h('b',{},p.label),h('span',{class:'tag'+(p.key?' ok':'')},p.key?(p.keySource==='config'?'مفتاح من الإعدادات':'المفتاح محفوظ'):'مفيش مفتاح')),
+      h('label',{class:'use'},h('input',{type:'radio',name:'aiProv',value:p.id,checked:ADM.provider===p.id,onchange:()=>{ADM.provider=p.id;for(const c of document.querySelectorAll('.aicard'))c.classList.toggle('on',c.contains(document.querySelector(`input[value="${p.id}"]`)))}}),'استخدمه للتحليل والترشيحات'),
+      h('label',{},'الموديل',h('input',{id:'m_'+p.id,value:p.model,list:'dl_'+p.id,dir:'ltr'}),dl),
+      h('label',{},'API key',h('span',{class:'pw'},keyIn,eyeB)),
+      h('div',{class:'row'},h('button',{class:'sm',onclick:()=>admTest(p.id)},'اختبر'),
+        p.key?h('button',{class:'sm danger',onclick:async()=>{await admSave({keys:{[p.id]:''}});$('admStatus').textContent=`اتمسح مفتاح ${p.label}.`}},'امسح المفتاح'):null,
+        h('a',{href:KEY_LINKS[p.id],target:'_blank',rel:'noopener',style:'font-size:14px'},'هات مفتاح')),
+      res)}));
+}
+async function admLoad(){try{ADM=await api('/api/admin/settings');admRender()}catch(e){$('admStatus').textContent=e.message||'ماعرفتش أحمّل الإعدادات.'}}
+async function admSave(extra){
+  const body=extra||{provider:ADM.provider,daily:+$('admDaily').value,allowSignup:$('admSignup').checked,models:{},keys:{}};
+  if(!extra)for(const p of ADM.providers){body.models[p.id]=$('m_'+p.id).value.trim();const k=$('k_'+p.id).value.trim();if(k)body.keys[p.id]=k}
+  ADM=await api('/api/admin/settings',{method:'PUT',body:JSON.stringify(body)});admRender();return ADM;
+}
+$('admSave').onclick=async()=>{const b=$('admSave');b.disabled=true;$('admStatus').textContent='بحفظ...';
+  try{await admSave();$('admStatus').textContent='اتحفظ. الموديل الشغال دلوقتي: '+ADM.providers.find(p=>p.id===ADM.provider).label+'.'}catch(e){$('admStatus').textContent=e.message||'ماعرفتش أحفظ.'}b.disabled=false};
+async function admTest(id){const r=$('r_'+id);r.className='res muted';r.textContent='بيختبر... (بيحفظ المفتاح والموديل الأول)';
+  try{if($('k_'+id).value.trim()||$('m_'+id).value.trim()!==ADM.providers.find(p=>p.id===id).model)await admSave({models:{[id]:$('m_'+id).value.trim()},keys:$('k_'+id).value.trim()?{[id]:$('k_'+id).value.trim()}:{}});
+    const t=await post('/api/admin/test',{provider:id});const rr=$('r_'+id);rr.className='res';rr.style.color=t.ok?'var(--ok)':'var(--danger)';rr.textContent=t.ok?`شغال ✓ ${t.model} رد في ${(t.ms/1000).toFixed(1)} ثانية.`:`رد بس مش زي المتوقع: ${t.reply}`}
+  catch(e){const rr=$('r_'+id);rr.className='res';rr.style.color='var(--danger)';rr.textContent=e.message||'فشل.'}}
+
 /* ---------- tabs ---------- */
-function show(v){for(const b of document.querySelectorAll('nav button'))b.setAttribute('aria-selected',b.dataset.v===v);for(const s of document.querySelectorAll('.view'))s.classList.toggle('on',s.id==='v-'+v)}
+function show(v){if(v==='admin')admLoad();for(const b of document.querySelectorAll('nav button'))b.setAttribute('aria-selected',b.dataset.v===v);for(const s of document.querySelectorAll('.view'))s.classList.toggle('on',s.id==='v-'+v)}
 for(const b of document.querySelectorAll('nav button'))b.onclick=()=>show(b.dataset.v);
 function renderAll(){renderCloset();renderShop();if(current&&!items.some(i=>i.id===current.sh.id))current=null;renderStage()}
 renderSplit();initStore();
