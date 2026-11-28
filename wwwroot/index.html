@@ -204,6 +204,7 @@ dialog.sheet::backdrop{background:rgb(0 0 0/.45)}
 .gbtn{min-height:0;width:44px;height:36px;padding:0;display:grid;place-items:center;border-radius:12px;border:1.5px solid var(--line);background:rgb(255 255 255/.85);color:#151515;backdrop-filter:blur(6px)}
 .gbtn[aria-pressed=true]{background:#151515;color:#fff;border-color:#151515}
 .gbtn:disabled{opacity:.3}
+.ver{text-align:center;font-size:12px;color:var(--muted);margin:18px 0 0}
 .hist{display:flex;align-items:center;justify-content:space-between;width:100%;gap:8px}
 .harr{min-height:40px;flex:none;padding:0 8px;font-size:12px;display:inline-flex;align-items:center;gap:0;border-color:var(--line);background:var(--panel)}
 .harr:disabled{opacity:.35}
@@ -479,6 +480,7 @@ nav button[aria-selected=true] .bd{background:var(--bg);color:var(--ink)}
     </div>
   </section>
   <section class="view" id="v-admin">
+    <div class="panel setbox" id="verBox"></div>
     <div class="panel setbox">
       <h2 style="margin:0">الاقتراحات</h2>
       <label class="avd">ماتكررش قطعة (أو شبهها) اتلبست في آخر
@@ -502,6 +504,7 @@ nav button[aria-selected=true] .bd{background:var(--bg);color:var(--ink)}
     </div>
     </div>
   </section>
+  <p class="ver" id="ver"></p>
   <p class="note">صورك ودولابك متخزنين على السيرفر في حسابك، وماحدش غيرك يشوفهم. التقسيم بالمربعات تقريبي؛ تقدر تعدّل أي مربع قبل الحفظ. «شبهها» = نفس النوع ولون قريب جداً.</p>
 </main>
 
@@ -1216,6 +1219,11 @@ function show(v){if(v==='admin'&&IS_ADMIN)admLoad();for(const b of document.quer
 for(const b of document.querySelectorAll('nav button'))b.onclick=()=>show(b.dataset.v);
 function renderAll(){renderPlaces();renderCloset();renderLaundry();mkRender();renderShop();if(current&&!items.some(i=>i.id===current.sh.id))current=null;renderStage()}
 renderSplit();initStore();
+/* رقم الإصدار */
+fetch('/version.json',{cache:'no-store'}).then(r=>r.json()).then(v=>{const apk=(navigator.userAgent.match(/DolabyApp\/([\d.]+)/)||[])[1],d=(v.date||'').split('-').reverse().join('/');
+  $('ver').textContent=`دولابي الذكي · الإصدار ${v.version} · ${d}`+(apk?` · تطبيق أندرويد ${apk}`:'');
+  $('verBox').replaceChildren(h('h2',{style:'margin:0'},'عن التطبيق'),h('div',{class:'row',style:'justify-content:space-between'},h('b',{},'الإصدار'),h('span',{},`${v.version} (${d})`)),
+    apk?h('div',{class:'row',style:'justify-content:space-between'},h('b',{},'تطبيق أندرويد'),h('span',{},apk)):null,v.notes?h('small',{class:'muted'},'الجديد: '+v.notes):null)}).catch(()=>{$('verBox').hidden=true});
 if('serviceWorker' in navigator)navigator.serviceWorker.register('/sw.js').catch(()=>{});
 }
 </script>

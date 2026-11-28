@@ -41,7 +41,7 @@ public class MainActivity extends Activity {
         s.setGeolocationEnabled(true);
         if (Build.VERSION.SDK_INT >= 23 && checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) != PackageManager.PERMISSION_GRANTED)
             requestPermissions(new String[]{Manifest.permission.ACCESS_COARSE_LOCATION}, 7);
-        s.setUserAgentString(s.getUserAgentString() + " DolabyApp/1.0");
+        s.setUserAgentString(s.getUserAgentString() + " DolabyApp/" + BuildConfig.VERSION_NAME);
 
         final String host = Uri.parse(BuildConfig.SERVER_URL).getHost();
 
