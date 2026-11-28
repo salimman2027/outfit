@@ -199,6 +199,13 @@ dialog.sheet::backdrop{background:rgb(0 0 0/.45)}
 .note{font-size:13px;color:var(--muted);margin-top:24px}
 @media(max-width:760px){.today,.split,.shop{grid-template-columns:minmax(0,1fr)}.stage{min-height:300px}}
 /*LAYOUT*/
+.today2 .stage{position:relative}
+.hist{display:flex;align-items:center;justify-content:space-between;width:100%;gap:8px}
+.harr{min-height:40px;flex:none;padding:0 8px;font-size:12px;display:inline-flex;align-items:center;gap:0;border-color:var(--line);background:var(--panel)}
+.harr:disabled{opacity:.35}
+.hpos{position:absolute;top:8px;inset-inline-end:8px;font-size:12px;font-weight:700;background:rgb(0 0 0/.55);color:#fff;border-radius:999px;padding:2px 10px}
+.today2 .mdlbox{position:relative}
+.hist .row{flex-wrap:nowrap;overflow-x:auto;gap:6px}
 .today2{display:grid;gap:12px;max-width:620px;margin:0 auto}
 .wx{display:flex;align-items:center;justify-content:center;gap:8px;font-size:14px;color:var(--muted);min-height:28px}
 .linkbtn{min-height:28px;padding:0 10px;border:0;font-size:13px;color:var(--accent);text-decoration:underline;background:none}
@@ -861,8 +868,17 @@ function suggest(){
     if(light&&hsv(best.pa.color)[2]>.6)best.be=[...by.belt].sort((a,b)=>dE(b.color,'#151515')-dE(a.color,'#151515'))[0]}
   lastKey=best.key;current=best;
   const reused=[best.sh,best.pa,best.so,best.la].filter(isRec).length;
-  $('why').textContent=why+(reused?' (فيه قطعة شبه حاجة لبستها قريب؛ دولابك محتاج تنويع، شوف «ناقصني إيه»)':'');renderStage();
+  best.why=why+(reused?' (فيه قطعة شبه حاجة لبستها قريب؛ دولابك محتاج تنويع، شوف «ناقصني إيه»)':'');$('why').textContent=best.why;
+  HIST=HIST.slice(0,HI+1);HIST.push(best);if(HIST.length>30)HIST.shift();HI=HIST.length-1;TRY=null;renderStage();
 }
+/* السابق / التالي بين الاقتراحات */
+let HIST=[],HI=-1;
+function goHist(d){const n=HI+d;if(n<0)return;if(n>=HIST.length){suggest();return}HI=n;current=HIST[HI];lastKey=current.key;TRY=null;$('why').textContent=current.why||'';renderStage()}
+function histBar(mid){return h('div',{class:'hist'},
+  h('button',{class:'harr',disabled:HI<=0,'aria-label':'الاقتراح اللي قبله',onclick:()=>goHist(-1)},h('span',{style:'display:inline-flex',innerHTML:'<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg>'}),'السابق'),
+  mid||h('span'),
+  h('button',{class:'harr','aria-label':HI<HIST.length-1?'الاقتراح اللي بعده':'اقتراح جديد',onclick:()=>goHist(1)},'التالي',h('span',{style:'display:inline-flex',innerHTML:'<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 6l-6 6 6 6"/></svg>'})))}
+{let x0=null;const st=$('stage');st.addEventListener('touchstart',e=>{x0=e.touches[0].clientX},{passive:true});st.addEventListener('touchend',e=>{if(x0==null||!current)return;const dx=e.changedTouches[0].clientX-x0;x0=null;if(Math.abs(dx)>60)goHist(dx>0?1:-1)},{passive:true})}
 function fig(it,label){return h('figure',{},h('img',{src:src(it),alt:label}),h('figcaption',{},h('b',{},label),h('span',{},dot(it.color),cname(it.color)),it.desc?h('small',{class:'muted'},it.desc):null))}
 let GLASS='none',TRY=null;
 const GLASSES=[['none','من غير'],['eye','نظر'],['sun','شمس']];
@@ -894,9 +910,9 @@ function renderStage(miss){
     modelAssets(v).then(({img,seg})=>{if(!current||current.key+GLASS!==myKey)return;const cv=renderModel(img,seg,{shirt:sh.color,pants:pa.color,shoes:keepShoes?null:so.color,belt:be?.color||null,layer:la?.color||null});
       cv.setAttribute('role','img');cv.setAttribute('aria-label','إنت لابس طقم النهارده');
       const strip=h('div',{class:'row',style:'justify-content:center'},...[la,sh,pa,be,so].filter(Boolean).map(x=>h('img',{src:src(x),alt:x.desc||CATS[x.category],title:x.desc||'',style:'width:54px;height:54px;object-fit:contain;border-radius:10px;background:var(--soft)'})));
-      box.replaceChildren(...[h('div',{class:'mdlbox'},cv),strip,(GLASS!=='none'&&v.glasses!==GLASS)?h('small',{class:'muted'},'مفيش صورة موديل بالنظارة دي، ارفعها من «صوري».'):null].filter(Boolean));swap(box)}).catch(()=>{box.textContent='ماعرفتش أحمّل صورة الموديل.';swap(box)});
+      box.replaceChildren(...[h('div',{class:'mdlbox'},cv,HIST.length>1?h('span',{class:'hpos'},`${HI+1} / ${HIST.length}`):null),histBar(strip),(GLASS!=='none'&&v.glasses!==GLASS)?h('small',{class:'muted'},'مفيش صورة موديل بالنظارة دي، ارفعها من «صوري».'):null].filter(Boolean));swap(box)}).catch(()=>{box.textContent='ماعرفتش أحمّل صورة الموديل.';swap(box)});
     return}
-  swap();look.append(la?h('div',{class:'pair'},fig(la,CATS[la.category]),fig(sh,'قميص تحته')):fig(sh,CATS.shirt),fig(pa,CATS.pants),be?fig(be,CATS.belt):null,fig(so,CATS.shoes));st.append(look);
+  swap();st.append(histBar());look.append(la?h('div',{class:'pair'},fig(la,CATS[la.category]),fig(sh,'قميص تحته')):fig(sh,CATS.shirt),fig(pa,CATS.pants),be?fig(be,CATS.belt):null,fig(so,CATS.shoes));st.append(look);
 }
 $('suggest').onclick=suggest;$('again').onclick=suggest;
 $('wear').onclick=async()=>{if(!current)return;worn[today()]=[current.sh,current.pa,current.so,current.la,current.be].filter(Boolean).map(x=>x.id);$('wear').disabled=true;
