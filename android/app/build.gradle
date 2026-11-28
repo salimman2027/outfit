@@ -2,8 +2,9 @@ plugins {
     id 'com.android.application'
 }
 
-// ⬇️ غيّر ده للينك السيرفر بتاعك (لازم https) قبل ما تعمل Build
-def SERVER_URL = "https://YOUR-SITE.runasp.net/"
+// لينك السيرفر (لازم https)
+def SERVER_URL = "https://outfit.premiumasp.net/"
+def BUILD_NO = (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInteger()
 
 android {
     namespace 'com.dolaby.app'
@@ -13,8 +14,8 @@ android {
         applicationId "com.dolaby.app"
         minSdk 24
         targetSdk 34
-        versionCode 1
-        versionName "1.0"
+        versionCode BUILD_NO
+        versionName "1.0." + BUILD_NO
         buildConfigField "String", "SERVER_URL", "\"${SERVER_URL}\""
         manifestPlaceholders = [cleartext: SERVER_URL.startsWith("http:") ? "true" : "false"]
     }

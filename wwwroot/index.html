@@ -112,6 +112,8 @@ label.drop input{position:absolute;opacity:0;width:1px;height:1px}
 @media(max-width:700px){.authwrap{flex-direction:column;gap:8px}.bot{width:150px}}
 @media(prefers-reduced-motion:reduce){.bot .ant,.bot.err svg{animation:none}}
 .auth form{width:min(400px,100%);display:grid;gap:12px;background:var(--panel);border-radius:24px;padding:28px 24px;box-shadow:var(--shadow)}
+.apkdl{display:flex;align-items:center;justify-content:center;gap:8px;text-decoration:none;font-weight:700;min-height:44px;border-radius:999px;border:1.5px dashed var(--ink);color:var(--ink)}
+.apkdl svg{width:20px;height:20px}
 .auth label{display:grid;gap:4px;font-weight:600}
 .auth .err{color:var(--danger);min-height:1.4em;font-size:14px;margin:0}
 .auth .msg{color:var(--ok);font-size:14px;margin:0}
@@ -209,6 +211,7 @@ label.drop input{position:absolute;opacity:0;width:1px;height:1px}
     <p class="msg" id="authMsg" aria-live="polite"></p>
     <button class="primary" type="submit" id="authGo">دخول</button>
     <button type="button" id="authSwitch">معنديش حساب، اعمل حساب جديد</button>
+      <a class="apkdl" data-apk href="https://github.com/salimman2027/outfit/releases/download/app/dolaby.apk" download><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M6 18c0 .55.45 1 1 1h1v3.5a1.5 1.5 0 0 0 3 0V19h2v3.5a1.5 1.5 0 0 0 3 0V19h1c.55 0 1-.45 1-1V8H6v10zM3.5 8A1.5 1.5 0 0 0 2 9.5v7a1.5 1.5 0 0 0 3 0v-7A1.5 1.5 0 0 0 3.5 8zm17 0A1.5 1.5 0 0 0 19 9.5v7a1.5 1.5 0 0 0 3 0v-7A1.5 1.5 0 0 0 20.5 8zm-4.97-5.84 1.3-1.3a.5.5 0 0 0-.7-.7l-1.48 1.48A5.96 5.96 0 0 0 12 1c-.96 0-1.86.23-2.66.63L7.85.15a.5.5 0 0 0-.7.7l1.31 1.31A5.98 5.98 0 0 0 6 7h12a5.98 5.98 0 0 0-2.47-4.84zM10 5H9V4h1v1zm5 0h-1V4h1v1z"/></svg>نزّل تطبيق أندرويد</a>
   </form>
   </div>
 </div>
@@ -229,7 +232,7 @@ label.drop input{position:absolute;opacity:0;width:1px;height:1px}
   </div>
 </div>
 <header class="band" style="padding-bottom:0">
-  <div class="top"><h1>دولابي الذكي</h1><div class="who"><span id="who"></span><div class="row" style="justify-content:flex-end;margin-top:4px"><span class="place" id="placeWrap" hidden><span class="muted" style="font-size:13px">أنا دلوقتي في</span><span class="seg" id="placeSeg"></span></span><button class="sm" id="myPhotos" hidden>صوري</button><button class="sm" id="logout" hidden>خروج</button></div></div></div>
+  <div class="top"><h1>دولابي الذكي</h1><div class="who"><span id="who"></span><div class="row" style="justify-content:flex-end;margin-top:4px"><span class="place" id="placeWrap" hidden><span class="muted" style="font-size:13px">أنا دلوقتي في</span><span class="seg" id="placeSeg"></span></span><button class="sm" id="myPhotos" hidden>صوري</button><a class="sm apkdl" data-apk href="https://github.com/salimman2027/outfit/releases/download/app/dolaby.apk" download style="min-height:38px;padding:4px 12px;font-size:14px" title="نزّل تطبيق أندرويد"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M6 18c0 .55.45 1 1 1h1v3.5a1.5 1.5 0 0 0 3 0V19h2v3.5a1.5 1.5 0 0 0 3 0V19h1c.55 0 1-.45 1-1V8H6v10zM3.5 8A1.5 1.5 0 0 0 2 9.5v7a1.5 1.5 0 0 0 3 0v-7A1.5 1.5 0 0 0 3.5 8zm17 0A1.5 1.5 0 0 0 19 9.5v7a1.5 1.5 0 0 0 3 0v-7A1.5 1.5 0 0 0 20.5 8zm-4.97-5.84 1.3-1.3a.5.5 0 0 0-.7-.7l-1.48 1.48A5.96 5.96 0 0 0 12 1c-.96 0-1.86.23-2.66.63L7.85.15a.5.5 0 0 0-.7.7l1.31 1.31A5.98 5.98 0 0 0 6 7h12a5.98 5.98 0 0 0-2.47-4.84zM10 5H9V4h1v1zm5 0h-1V4h1v1z"/></svg>التطبيق</a><button class="sm" id="logout" hidden>خروج</button></div></div></div>
   <p class="sub">حلّل صور لبس، قول عندك إيه، وكل يوم يقولك تلبس إيه وناقصك تشتري إيه.</p>
   <nav role="tablist">
     <button role="tab" aria-selected="true" data-v="today">ألبس إيه النهارده</button>
@@ -426,6 +429,7 @@ async function loadState(){
 }
 function logout(silent){if(!silent&&TOKEN)api('/api/logout',{method:'POST'}).catch(()=>{});TOKEN='';try{localStorage.removeItem('dolaby-token');sessionStorage.removeItem('dolaby-token')}catch{}PROFILE={};$('myPhotos').hidden=true;$('placeWrap').hidden=true;$('adminTab').hidden=true;ADM=null;items=[];wish=[];worn={};renderAll();$('who').textContent='';$('logout').hidden=true;$('auth').hidden=false}
 $('logout').onclick=()=>logout();
+if(/DolabyApp/.test(navigator.userAgent))document.querySelectorAll('[data-apk]').forEach(a=>a.hidden=true);
 {let mode='login';
 const show=(id,on)=>{$(id).hidden=!on};
 function setMode(m,msg){
