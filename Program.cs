@@ -188,6 +188,21 @@ app.MapPut("/api/profile", async (HttpContext ctx, ProfileReq b) =>
     if (b.HomeName != null) await Db.Cmd(c, "UPDATE dl_users SET home_name=@x WHERE id=@u", ("@x", App.Cut(b.HomeName.Trim(), 40)), ("@u", uid)).ExecuteNonQueryAsync();
     if (b.ResName != null) await Db.Cmd(c, "UPDATE dl_users SET res_name=@x WHERE id=@u", ("@x", App.Cut(b.ResName.Trim(), 40)), ("@u", uid)).ExecuteNonQueryAsync();
     if (b.CurLoc is "home" or "res") await Db.Cmd(c, "UPDATE dl_users SET cur_loc=@x WHERE id=@u", ("@x", b.CurLoc), ("@u", uid)).ExecuteNonQueryAsync();
+    if (b.Model != null)
+    {
+        // صور الموديل: plain / eye / sun / jacket / vest، كل واحدة = صورة + خريطة القطع
+        var cur = new Dictionary<string, Dictionary<string, string>>();
+        var old = await Db.Cmd(c, "SELECT model_json FROM dl_users WHERE id=@u", ("@u", uid)).ExecuteScalarAsync() as string;
+        if (old != null) { try { cur = JsonSerializer.Deserialize<Dictionary<string, Dictionary<string, string>>>(old) ?? new(); } catch { } }
+        foreach (var (v, part) in b.Model)
+        {
+            if (v is not ("plain" or "eye" or "sun" or "jacket" or "vest")) continue;
+            if (part == null) { cur.Remove(v); continue; }
+            if (part.TryGetValue("base", out var bs) && part.TryGetValue("label", out var lb) && await Own(bs) && await Own(lb))
+                cur[v] = new() { ["base"] = bs, ["label"] = lb };
+        }
+        await Db.Cmd(c, "UPDATE dl_users SET model_json=@x WHERE id=@u", ("@x", JsonSerializer.Serialize(cur)), ("@u", uid)).ExecuteNonQueryAsync();
+    }
     return Results.Json(await Db.Profile(c, uid));
 });
 
@@ -331,7 +346,7 @@ app.MapDelete("/api/items/{id}", async (HttpContext ctx, string id) =>
     foreach (var img in new[] { it.image, it.source })   // امسح الصور اللي مابقاش حد بيستخدمها
     {
         if (img == null) continue;
-        if (await Db.Cmd(c, "SELECT TOP 1 1 FROM dl_items WHERE image=@x OR source=@x UNION ALL SELECT TOP 1 1 FROM dl_users WHERE face_image=@x OR body_image=@x", ("@x", img)).ExecuteScalarAsync() != null) continue;
+        if (await Db.Cmd(c, "SELECT TOP 1 1 FROM dl_items WHERE image=@x OR source=@x UNION ALL SELECT TOP 1 1 FROM dl_users WHERE face_image=@x OR body_image=@x OR model_json LIKE '%' + @x + '%'", ("@x", img)).ExecuteScalarAsync() != null) continue;
         var file = (string?)await Db.Cmd(c, "SELECT [file] FROM dl_images WHERE id=@x", ("@x", img)).ExecuteScalarAsync();
         if (file != null) { try { File.Delete(Path.Combine(App.ImagesDir, file)); } catch { } }
         await Db.Cmd(c, "DELETE FROM dl_images WHERE id=@x", ("@x", img)).ExecuteNonQueryAsync();
@@ -515,7 +530,7 @@ static IResult Err(int code, string msg) => Results.Json(new { error = msg }, st
 record AuthReq(string? Email, string? Password, bool? Remember);
 record ForgotReq(string? Email);
 record ResetReq(string? Token, string? Password);
-record ProfileReq(string? Face, string? Body, string? HomeName, string? ResName, string? CurLoc);
+record ProfileReq(string? Face, string? Body, string? HomeName, string? ResName, string? CurLoc, Dictionary<string, Dictionary<string, string>?>? Model);
 record AdminReq(string? Provider, Dictionary<string, string?>? Models, Dictionary<string, string?>? Keys, int? Daily, bool? AllowSignup, string? ImageModel);
 record TestReq(string? Provider);
 record TryOnReq(List<string>? Ids, string? Glasses, bool? Fresh);
@@ -889,10 +904,12 @@ static class Db
 
     public static async Task<object> Profile(SqlConnection c, string uid)
     {
-        await using var r = await Cmd(c, "SELECT face_image, body_image, home_name, res_name, cur_loc FROM dl_users WHERE id=@u", ("@u", uid)).ExecuteReaderAsync();
+        await using var r = await Cmd(c, "SELECT face_image, body_image, home_name, res_name, cur_loc, model_json FROM dl_users WHERE id=@u", ("@u", uid)).ExecuteReaderAsync();
         if (!await r.ReadAsync()) return new { };
         string? S(int i) => r.IsDBNull(i) ? null : r.GetString(i);
-        return new { face = S(0), body = S(1), homeName = S(2), resName = S(3), curLoc = S(4) };
+        Dictionary<string, Dictionary<string, string>>? model = null;
+        if (S(5) is string mj) { try { model = JsonSerializer.Deserialize<Dictionary<string, Dictionary<string, string>>>(mj); } catch { } }
+        return new { face = S(0), body = S(1), homeName = S(2), resName = S(3), curLoc = S(4), model };
     }
 
     public static async Task<ItemOut?> FindItem(SqlConnection c, string id, string uid)
@@ -942,6 +959,7 @@ IF COL_LENGTH('dbo.dl_items','loc') IS NULL ALTER TABLE dbo.dl_items ADD loc VAR
 IF COL_LENGTH('dbo.dl_users','home_name') IS NULL ALTER TABLE dbo.dl_users ADD home_name NVARCHAR(40) NULL;
 IF COL_LENGTH('dbo.dl_users','res_name') IS NULL ALTER TABLE dbo.dl_users ADD res_name NVARCHAR(40) NULL;
 IF COL_LENGTH('dbo.dl_users','cur_loc') IS NULL ALTER TABLE dbo.dl_users ADD cur_loc VARCHAR(10) NULL;
+IF COL_LENGTH('dbo.dl_users','model_json') IS NULL ALTER TABLE dbo.dl_users ADD model_json NVARCHAR(MAX) NULL;
 IF OBJECT_ID('dbo.dl_tryons') IS NULL CREATE TABLE dbo.dl_tryons(user_id CHAR(24) NOT NULL, k CHAR(64) NOT NULL, image CHAR(24) NOT NULL, created DATETIME2 NOT NULL, PRIMARY KEY(user_id, k));
 IF OBJECT_ID('dbo.dl_settings') IS NULL CREATE TABLE dbo.dl_settings(k NVARCHAR(50) NOT NULL PRIMARY KEY, v NVARCHAR(MAX) NOT NULL);
 ").ExecuteNonQueryAsync();

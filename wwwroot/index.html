@@ -220,6 +220,10 @@ label.drop input{position:absolute;opacity:0;width:1px;height:1px}
       <div class="slot"><label><input type="file" id="bodyFile" accept="image/*"><img id="bodyPrev" alt="" hidden><span id="bodyHint">صورة كاملة<br><small>واقف قصاد الكاميرا، من الراس للرجلين، قدام حيطة فاضية</small></span></label>صورة بجسمك كله</div>
       <div class="slot"><label><input type="file" id="faceFile" accept="image/*"><img id="facePrev" alt="" hidden><span id="faceHint">سيلفي<br><small>وشك واضح وفي نور كويس</small></span></label>صورة لوشك</div>
     </div>
+    <details id="modelBox"><summary style="font-weight:700;cursor:pointer;min-height:36px">صور الموديل (بتظهر عليها طقم كل يوم)</summary>
+      <p class="muted" style="margin:6px 0">صورة ليك من الراس للجزمة، قميص وبنطلون سادة، قدام حيطة فاضية. السيستم بيقص القطع لوحده، وكل يوم بيلوّنها بألوان طقم اليوم.</p>
+      <div class="slots" id="modelSlots" style="grid-template-columns:repeat(auto-fill,minmax(110px,1fr))"></div>
+    </details>
     <p class="err" id="onbErr" aria-live="polite" style="color:var(--danger);margin:0;min-height:1.4em"></p>
     <div class="row"><button class="primary" id="onbSave">احفظ</button><button id="onbLater">بعدين</button></div>
   </div>
@@ -258,7 +262,7 @@ label.drop input{position:absolute;opacity:0;width:1px;height:1px}
         <div class="stage" id="stage"></div>
         <div class="tryon" id="tryBar" hidden>
           <span class="seg" id="glassSeg"></span>
-          <button class="primary" id="tryBtn">شوفني لابسه</button>
+          <button id="tryBtn">صورة بالـAI</button>
           <span class="muted" id="tryStatus" aria-live="polite" style="flex-basis:100%;text-align:center"></span>
         </div>
       </div>
@@ -483,7 +487,26 @@ function openOnb(){$('onbErr').textContent='';for(const k of ['face','body']){ON
 for(const k of ['face','body'])$(k+'File').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{const img=await loadImg(f);ONB[k]=img;const p=$(k+'Prev');p.src=img.src;p.hidden=false;$(k+'Hint').hidden=true}catch{$('onbErr').textContent='الصورة دي مش راضية تفتح.'}};
 $('onbLater').onclick=()=>{try{sessionStorage.setItem('dolaby-onb-later','1')}catch{}$('onb').hidden=true};
 $('myPhotos').onclick=openOnb;
+const MPEND={};
+function renderModelSlots(){
+  $('modelSlots').replaceChildren(...MODEL_VARIANTS.map(([v,t])=>{
+    const inp=h('input',{type:'file',accept:'image/*',onchange:async e=>{const f=e.target.files[0];if(!f)return;$('onbErr').textContent='بيقص القطع...';
+      try{const img=await loadImg(f);await new Promise(r=>setTimeout(r,30));const seg=segmentModel(img,v==='jacket'||v==='vest');
+        const counts=[0,0,0,0,0,0];for(const l of seg.labels)counts[l]++;
+        if(counts[1]<seg.labels.length*.02||counts[2]<seg.labels.length*.02){$('onbErr').textContent='مقدرتش ألاقي القميص والبنطلون في الصورة دي. جرّب صورة أوضح.';return}
+        MPEND[v]={img,seg};$('onbErr').textContent='';renderModelSlots()}catch{$('onbErr').textContent='الصورة دي مش راضية تفتح.'}}});
+    const pend=MPEND[v],saved=PROFILE.model?.[v];let prev=null;
+    if(pend){prev=renderModel(pend.img,pend.seg,{shirt:'#c8553d',pants:'#1f2d4d',shoes:'#181818',layer:'#b8864f'});prev.style.cssText='position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:var(--soft)'}
+    return h('div',{class:'slot'},h('label',{style:'aspect-ratio:3/4'},inp,prev||(saved?h('img',{src:srcOf(saved.base),alt:''}):h('span',{},'+'))),t+(pend?' (معاينة)':saved?' ✓':''));
+  }));
+}
+$('modelBox').addEventListener('toggle',renderModelSlots);
 $('onbSave').onclick=async()=>{
+  if(Object.keys(MPEND).length){const b=$('onbSave');b.disabled=true;$('onbErr').textContent='بحفظ صور الموديل...';
+    try{const model={};for(const [v,{img,seg}] of Object.entries(MPEND)){model[v]={base:await upload(await toBlob(img,1600)),label:await upload(await labelsToBlob(seg))}}
+      PROFILE=await api('/api/profile',{method:'PUT',body:JSON.stringify({model})});for(const k in MPEND)delete MPEND[k];$('onbErr').textContent='';renderAll()}
+    catch(e){$('onbErr').textContent=e.message||'ماعرفتش أحفظ.';b.disabled=false;return}b.disabled=false;
+    if(!ONB.face&&!ONB.body){$('onb').hidden=true;setStatus('صور الموديل اتحفظت.');return}}
   if(!ONB.face&&!ONB.body){$('onb').hidden=true;return}
   const b=$('onbSave');b.disabled=true;$('onbErr').textContent='بحفظ صورك...';
   try{const body={};for(const k of ['face','body'])if(ONB[k])body[k]=await upload(await toBlob(ONB[k],1600));
@@ -537,7 +560,82 @@ async function renderTemplate(cat,hex){
 }
 async function pieceImage(cat,hex,fallback,desc){if(TPL_CATS.includes(cat)&&(cat!=='jacket'||desc==null||/كنز|بلوفر|سويت|تريكو|pull|sweat/i.test(desc))){try{return await renderTemplate(cat,hex)}catch{}}return fallback()}
 
-/* ---------- places: البلد الأم / الإقامة ---------- */
+/* ---------- model photo: segment once, recolour every day ---------- */
+const MODEL_CLASSES={1:'shirt',2:'pants',3:'shoes',4:'belt',5:'layer'};
+function segmentModel(img,withLayer){
+  const W=img.naturalWidth,H=img.naturalHeight,c=document.createElement('canvas');c.width=W;c.height=H;
+  const g=c.getContext('2d');g.drawImage(img,0,0);const px=g.getImageData(0,0,W,H).data,N=W*H;
+  const L=new Float32Array(N),A=new Float32Array(N),B=new Float32Array(N);
+  for(let i=0;i<N;i++){const o=rgbLab(px[i*4],px[i*4+1],px[i*4+2]);L[i]=o[0];A[i]=o[1];B[i]=o[2]}
+  const m=Math.max(6,W/40|0),fg=new Uint8Array(N),fg5=new Uint8Array(N);
+  for(let y=0;y<H;y++){let sl=0,sa=0,sb=0,n=0;for(let x=0;x<W;x++){if(x>=m&&x<W-m)continue;const i=y*W+x;sl+=L[i];sa+=A[i];sb+=B[i];n++}
+    sl/=n;sa/=n;sb/=n;for(let x=0;x<W;x++){const i=y*W+x;const dd=Math.hypot(L[i]-sl,A[i]-sa,B[i]-sb);fg[i]=dd>9?1:0;fg5[i]=dd>5?1:0}}
+  const er=(M,it)=>{let a=M;for(let k=0;k<it;k++){const b=new Uint8Array(N);for(let y=1;y<H-1;y++)for(let x=1;x<W-1;x++){const i=y*W+x;b[i]=a[i]&a[i-1]&a[i+1]&a[i-W]&a[i+W]}a=b}return a};
+  const di=(M,it)=>{let a=M;for(let k=0;k<it;k++){const b=new Uint8Array(N);for(let y=1;y<H-1;y++)for(let x=1;x<W-1;x++){const i=y*W+x;b[i]=a[i]|a[i-1]|a[i+1]|a[i-W]|a[i+W]}a=b}return a};
+  const open=(M,it)=>di(er(M,it),it),close=(M,it)=>er(di(M,it),it);
+  const comps=M=>{const lab=new Int32Array(N),sizes=[0];let id=0;const st=new Int32Array(N);
+    for(let s=0;s<N;s++){if(!M[s]||lab[s])continue;id++;let top=0,sz=0;st[top++]=s;lab[s]=id;
+      while(top){const i=st[--top];sz++;const x=i%W;for(const j of [i-1,i+1,i-W,i+W]){if(j<0||j>=N)continue;if((j===i-1&&x===0)||(j===i+1&&x===W-1))continue;if(M[j]&&!lab[j]){lab[j]=id;st[top++]=j}}}sizes.push(sz)}
+    return {lab,sizes}};
+  const keepBig=(M,frac)=>{const {lab,sizes}=comps(M),mx=Math.max(0,...sizes),o=new Uint8Array(N);for(let i=0;i<N;i++)if(lab[i]&&sizes[lab[i]]>=frac*mx)o[i]=1;return o};
+  const fill=M=>{const out=new Uint8Array(N).fill(1),st=[];const push=i=>{if(!M[i]&&out[i]){out[i]=0;st.push(i)}};
+    for(let x=0;x<W;x++){push(x);push((H-1)*W+x)}for(let y=0;y<H;y++){push(y*W);push(y*W+W-1)}
+    while(st.length){const i=st.pop(),x=i%W;if(x>0)push(i-1);if(x<W-1)push(i+1);if(i>=W)push(i-W);if(i<N-W)push(i+W)}return out};
+  const FG0=close(open(fg5,1),5);let F=fill(keepBig(open(fg,2),.99));
+  let y0=H,y1=0,sx=0,sn=0;for(let i=0;i<N;i++)if(F[i]){const y=i/W|0;if(y<y0)y0=y;if(y>y1)y1=y;sx+=i%W;sn++}
+  const xc=sx/sn,Hh=y1-y0,inBand=(i,f0,f1)=>{const y=i/W|0;return y>=y0+f0*Hh&&y<y0+f1*Hh};
+  const med=(f0,f1,half)=>{const ls=[],as=[],bs=[];for(let y=Math.floor(y0+f0*Hh);y<y0+f1*Hh;y++)for(let x=0;x<W;x++){const i=y*W+x;if(!F[i])continue;if(half!=null&&Math.abs(x-xc)>half*W)continue;ls.push(L[i]);as.push(A[i]);bs.push(B[i])}
+    const md=v=>{v.sort((a,b)=>a-b);return v[v.length>>1]||0};return [md(ls),md(as),md(bs)]};
+  const S={shirt:med(.18,.26,.02),pants:med(.60,.70,null),shoes:med(.95,1.0,null),skin:med(.06,.12,.04)};
+  const dist=(i,s)=>Math.hypot((L[i]-s[0])*.45,A[i]-s[1],B[i]-s[2]);
+  const shirt=new Uint8Array(N),pants=new Uint8Array(N),shoes=new Uint8Array(N),belt=new Uint8Array(N),layer=new Uint8Array(N);
+  const rows=new Int32Array(H);
+  for(let i=0;i<N;i++){if(!F[i])continue;
+    if(inBand(i,.10,.62)&&dist(i,S.shirt)<12)shirt[i]=1;
+    if(inBand(i,.38,.52)&&L[i]<50&&A[i]>4&&B[i]>3)rows[i/W|0]++}
+  const mr=Math.max(...rows);let b0=-1,b1=-1;for(let y=0;y<H;y++)if(rows[y]>.5*mr&&mr>5){if(b0<0)b0=y;b1=y}
+  for(let i=0;i<N;i++){if(!F[i])continue;const y=i/W|0;
+    if(b0>=0&&y>=b0-1&&y<=b1+1&&L[i]<58&&A[i]>2)belt[i]=1;
+    if(FG0[i]&&!shirt[i]&&inBand(i,.38,.93)&&Math.hypot(A[i]-S.pants[1],B[i]-S.pants[2])<9&&Math.abs(L[i]-S.pants[0])<24)pants[i]=1;
+    if(withLayer&&!shirt[i]&&!belt[i]&&inBand(i,.16,.62)&&dist(i,S.skin)>12&&L[i]<55)layer[i]=1}
+  for(let i=0;i<N;i++)if(F[i]&&!pants[i]&&FG0[i]&&inBand(i,.86,1.01)&&(L[i]<48||(L[i]<75&&Math.hypot(A[i]-S.shoes[1],B[i]-S.shoes[2])<12)))shoes[i]=1;
+  const clean=(M,cl,doFill)=>{let o=keepBig(open(close(M,cl),1),.08);return doFill?fill(o):o};
+  const near8=di(shirt,8);for(let i=0;i<N;i++)if(near8[i]&&F[i]&&!shirt[i]&&!pants[i]&&!belt[i]&&inBand(i,.10,.62)&&Math.hypot((L[i]-S.shirt[0])*.15,A[i]-S.shirt[1],B[i]-S.shirt[2])<11&&dist(i,S.skin)>10)shirt[i]=1;
+  const pa0=pants;const sh=(()=>{const f=clean(shirt,4,true),near=di(shirt,4),o=new Uint8Array(N);for(let i=0;i<N;i++)o[i]=f[i]&near[i];return o})(),pa=(()=>{const f=clean(pants,3,true);for(let i=0;i<N;i++)if(!FG0[i])f[i]=0;return f})(),so=clean(shoes,2,true),be=clean(belt,1,false),la=withLayer?clean(layer,3,true):new Uint8Array(N);
+  const out=new Uint8Array(N);
+  for(let i=0;i<N;i++){out[i]=be[i]?4:pa[i]?2:la[i]&&!sh[i]?5:sh[i]?1:so[i]?3:0}
+  return {w:W,h:H,labels:out};
+}
+/* labels <-> PNG (red channel = class*40) */
+function labelsToBlob(seg){const c=document.createElement('canvas');c.width=seg.w;c.height=seg.h;const g=c.getContext('2d'),d=g.createImageData(seg.w,seg.h);
+  for(let i=0;i<seg.labels.length;i++){d.data[i*4]=seg.labels[i]*40;d.data[i*4+3]=255}g.putImageData(d,0,0);return new Promise(r=>c.toBlob(r,'image/png'))}
+function labelsFromImage(img){const c=document.createElement('canvas');c.width=img.naturalWidth;c.height=img.naturalHeight;const g=c.getContext('2d');g.drawImage(img,0,0);
+  const d=g.getImageData(0,0,c.width,c.height).data,o=new Uint8Array(c.width*c.height);for(let i=0;i<o.length;i++)o[i]=Math.round(d[i*4]/40);return {w:c.width,h:c.height,labels:o}}
+/* recolour: colours = {shirt,pants,shoes,belt,layer} hex or null(keep) */
+function renderModel(img,seg,colors){
+  const W=seg.w,H=seg.h,c=document.createElement('canvas');c.width=W;c.height=H;const g=c.getContext('2d');g.drawImage(img,0,0,W,H);
+  const d=g.getImageData(0,0,W,H),p=d.data,orig=new Uint8ClampedArray(p),lab=seg.labels;
+  for(const [k,name] of Object.entries(MODEL_CLASSES)){const hex=colors[name];if(!hex)continue;const cls=+k;
+    let s=0,s2=0,n=0;for(let i=0;i<lab.length;i+=3)if(lab[i]===cls){const l=rgbLab(p[i*4],p[i*4+1],p[i*4+2])[0];s+=l;s2+=l*l;n++}
+    if(!n)continue;const mu=s/n,sd=Math.sqrt(Math.max(1,s2/n-mu*mu));
+    const t=rgbLab(...[1,3,5].map(j=>parseInt(col(hex).slice(j,j+2),16))),Lt=Math.max(12,Math.min(92,t[0])),spread=name==='shoes'?13:Lt>80?11:Lt>25?10:7;
+    for(let i=0;i<lab.length;i++){if(lab[i]!==cls)continue;const l=rgbLab(p[i*4],p[i*4+1],p[i*4+2])[0],nn=Math.max(-3,Math.min(2.5,(l-mu)/sd)),o=labRgb(Math.max(2,Math.min(99,Lt+nn*spread)),t[1],t[2]);
+      p[i*4]=o[0];p[i*4+1]=o[1];p[i*4+2]=o[2]}}
+  /* soften edges */
+  for(let y=1;y<H-1;y++)for(let x=1;x<W-1;x++){const i=y*W+x,l=lab[i];if(l&&(lab[i-1]!==l||lab[i+1]!==l||lab[i-W]!==l||lab[i+W]!==l))for(let k=0;k<3;k++)p[i*4+k]=(p[i*4+k]+orig[i*4+k])>>1}
+  g.putImageData(d,0,0);return c;
+}
+
+const MODEL_VARIANTS=[['plain','عادي'],['eye','نظارة نظر'],['sun','نظارة شمس'],['jacket','بجاكت'],['vest','بفيست']];
+const MCACHE={};
+async function modelAssets(v){const m=PROFILE.model?.[v];if(!m)return null;const k=m.base+m.label;
+  return MCACHE[k]??=(async()=>{const [img,lab]=await Promise.all([loadUrl(srcOf(m.base)),loadUrl(srcOf(m.label))]);return {img,seg:labelsFromImage(lab)}})()}
+const loadUrl=u=>new Promise((ok,no)=>{const i=new Image();i.onload=()=>ok(i);i.onerror=no;i.src=u});
+function pickVariant(o){const has=v=>!!PROFILE.model?.[v];
+  if(o.la){const v=o.la.category==='vest'?'vest':'jacket';if(has(v))return v}
+  if(GLASS!=='none'&&has(GLASS))return GLASS;return has('plain')?'plain':MODEL_VARIANTS.map(x=>x[0]).find(has)||null}
+
+
 const LOC={pick:{}};
 const placeName=l=>l==='home'?(PROFILE.homeName||'البلد الأم'):l==='res'?(PROFILE.resName||'الإقامة'):'';
 const here=list=>list.filter(i=>!i.loc||!PROFILE.curLoc||i.loc===PROFILE.curLoc);
@@ -595,7 +693,7 @@ let GLASS='none',TRY=null;
 const GLASSES=[['none','من غير نظارة'],['eye','نظارة نظر'],['sun','نظارة شمس']];
 function renderTry(){
   $('tryBar').hidden=!current;
-  $('glassSeg').replaceChildren(...GLASSES.map(([k,t])=>h('button',{'aria-pressed':GLASS===k,onclick:()=>{GLASS=k;renderTry()}},t)));
+  $('glassSeg').replaceChildren(...GLASSES.map(([k,t])=>h('button',{'aria-pressed':GLASS===k,onclick:()=>{GLASS=k;renderStage()}},t)));
 }
 async function tryOn(fresh){
   if(!current)return;
@@ -615,6 +713,13 @@ function renderStage(miss){
   const {sh,pa,so,la,be}=current,look=h('div',{class:'look'});
   renderTry();
   if(TRY&&TRY.key===current.key+GLASS){st.append(h('div',{class:'tryres'},h('img',{src:srcOf(TRY.image),alt:'إنت لابس طقم النهارده'}),h('div',{class:'row'},h('button',{class:'sm',onclick:()=>{TRY=null;renderStage()}},'اعرض القطع'),h('button',{class:'sm',onclick:()=>tryOn(true)},'اعملها تاني'))));return}
+  const v=pickVariant(current);
+  if(v){const box=h('div',{class:'tryres'},h('span',{class:'muted'},h('span',{class:'spin'}),' بيلبّسك...'));st.append(box);const myKey=current.key+GLASS;
+    modelAssets(v).then(({img,seg})=>{if(!current||current.key+GLASS!==myKey)return;const cv=renderModel(img,seg,{shirt:sh.color,pants:pa.color,shoes:so.color,belt:be?.color||null,layer:la?.color||null});
+      cv.style.cssText='max-width:100%;max-height:640px;width:auto;height:auto;border-radius:18px;box-shadow:var(--shadow)';cv.setAttribute('role','img');cv.setAttribute('aria-label','إنت لابس طقم النهارده');
+      const strip=h('div',{class:'row',style:'justify-content:center'},...[la,sh,pa,be,so].filter(Boolean).map(x=>h('img',{src:src(x),alt:x.desc||CATS[x.category],title:x.desc||'',style:'width:54px;height:54px;object-fit:contain;border-radius:10px;background:var(--soft)'})));
+      box.replaceChildren(...[cv,strip,(GLASS!=='none'&&v!==GLASS&&!current.la)?h('small',{class:'muted'},'مفيش صورة موديل بالنظارة دي، ارفعها من «صوري».'):null].filter(Boolean))}).catch(()=>{box.textContent='ماعرفتش أحمّل صورة الموديل.'});
+    return}
   look.append(la?h('div',{class:'pair'},fig(la,CATS[la.category]),fig(sh,'قميص تحته')):fig(sh,CATS.shirt),fig(pa,CATS.pants),be?fig(be,CATS.belt):null,fig(so,CATS.shoes));st.append(look);
 }
 $('suggest').onclick=suggest;$('again').onclick=suggest;
