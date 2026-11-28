@@ -185,6 +185,9 @@ app.MapPut("/api/profile", async (HttpContext ctx, ProfileReq b) =>
         await Db.Cmd(c, "SELECT 1 FROM dl_images WHERE id=@i AND user_id=@u", ("@i", x), ("@u", uid)).ExecuteScalarAsync() != null;
     if (await Own(b.Face)) await Db.Cmd(c, "UPDATE dl_users SET face_image=@x WHERE id=@u", ("@x", b.Face), ("@u", uid)).ExecuteNonQueryAsync();
     if (await Own(b.Body)) await Db.Cmd(c, "UPDATE dl_users SET body_image=@x WHERE id=@u", ("@x", b.Body), ("@u", uid)).ExecuteNonQueryAsync();
+    if (b.HomeName != null) await Db.Cmd(c, "UPDATE dl_users SET home_name=@x WHERE id=@u", ("@x", App.Cut(b.HomeName.Trim(), 40)), ("@u", uid)).ExecuteNonQueryAsync();
+    if (b.ResName != null) await Db.Cmd(c, "UPDATE dl_users SET res_name=@x WHERE id=@u", ("@x", App.Cut(b.ResName.Trim(), 40)), ("@u", uid)).ExecuteNonQueryAsync();
+    if (b.CurLoc is "home" or "res") await Db.Cmd(c, "UPDATE dl_users SET cur_loc=@x WHERE id=@u", ("@x", b.CurLoc), ("@u", uid)).ExecuteNonQueryAsync();
     return Results.Json(await Db.Profile(c, uid));
 });
 
@@ -281,11 +284,26 @@ app.MapPost("/api/items", async (HttpContext ctx, ItemReq b) =>
     await using var c = await Db.Open();
     async Task<string?> Own(string? x) => x != null && App.IsId(x) &&
         await Db.Cmd(c, "SELECT 1 FROM dl_images WHERE id=@i AND user_id=@u", ("@i", x), ("@u", uid)).ExecuteScalarAsync() != null ? x : null;
-    var it = new ItemOut(App.NewId(), b.Kind!, b.Category!, App.IsHex(b.Color) ? b.Color!.ToLowerInvariant() : "#888888",
-        App.Patterns.Contains(b.Pattern ?? "") ? b.Pattern ?? "" : "", App.Cut(b.Desc, 80), await Own(b.Image), await Own(b.Source), App.Today());
-    await Db.Cmd(c, "INSERT INTO dl_items(id,user_id,kind,category,color,pattern,descr,image,source,added) VALUES(@i,@u,@k,@c,@co,@p,@d,@im,@s,@a)",
+    var loc = b.Loc is "home" or "res" ? b.Loc : null;
+    var color = App.IsHex(b.Color) ? b.Color!.ToLowerInvariant() : "#888888";
+    var pattern = App.Patterns.Contains(b.Pattern ?? "") ? b.Pattern ?? "" : "";
+    if (b.Force != true)
+    {
+        // منع التكرار: نفس النوع + لون قريب جداً + نفس النقشة + في نفس المكان (البلد الأم أو الإقامة)
+        await using var r = await Db.Cmd(c, $"SELECT {Db.ItemCols} FROM dl_items WHERE user_id=@u AND kind=@k AND category=@c", ("@u", uid), ("@k", b.Kind), ("@c", b.Category)).ExecuteReaderAsync();
+        while (await r.ReadAsync())
+        {
+            var x = Db.ReadItem(r);
+            var samePlace = loc == null || x.loc == null || x.loc == loc;
+            var samePattern = pattern == "" || x.pattern == "" || x.pattern == pattern;
+            if (samePlace && samePattern && Colors.DeltaE(x.color, color) < 14)
+                return Results.Json(new { error = $"عندك «{(x.desc != "" ? x.desc : "قطعة")}» شبهها جداً" + (x.loc == null ? "." : x.loc == "home" ? " في البلد الأم." : " في الإقامة."), twin = new { x.id, x.desc, x.image } }, statusCode: 409);
+        }
+    }
+    var it = new ItemOut(App.NewId(), b.Kind!, b.Category!, color, pattern, App.Cut(b.Desc, 80), await Own(b.Image), await Own(b.Source), App.Today(), loc);
+    await Db.Cmd(c, "INSERT INTO dl_items(id,user_id,kind,category,color,pattern,descr,image,source,added,loc) VALUES(@i,@u,@k,@c,@co,@p,@d,@im,@s,@a,@l)",
         ("@i", it.id), ("@u", uid), ("@k", it.kind), ("@c", it.category), ("@co", it.color), ("@p", it.pattern), ("@d", it.desc),
-        ("@im", it.image), ("@s", it.source), ("@a", it.added)).ExecuteNonQueryAsync();
+        ("@im", it.image), ("@s", it.source), ("@a", it.added), ("@l", it.loc)).ExecuteNonQueryAsync();
     return Results.Json(it);
 });
 
@@ -298,6 +316,8 @@ app.MapPatch("/api/items/{id}", async (HttpContext ctx, string id, PatchReq b) =
         await Db.Cmd(c, "UPDATE dl_items SET kind=@k, added=@a WHERE id=@i", ("@k", b.Kind), ("@a", App.Today()), ("@i", id)).ExecuteNonQueryAsync();
     if (App.Cats.Contains(b.Category ?? ""))
         await Db.Cmd(c, "UPDATE dl_items SET category=@c WHERE id=@i", ("@c", b.Category), ("@i", id)).ExecuteNonQueryAsync();
+    if (b.Loc is "home" or "res" or "")
+        await Db.Cmd(c, "UPDATE dl_items SET loc=@l WHERE id=@i", ("@l", b.Loc == "" ? null : b.Loc), ("@i", id)).ExecuteNonQueryAsync();
     return Results.Json(await Db.FindItem(c, id, uid));
 });
 
@@ -430,15 +450,15 @@ static IResult Err(int code, string msg) => Results.Json(new { error = msg }, st
 record AuthReq(string? Email, string? Password, bool? Remember);
 record ForgotReq(string? Email);
 record ResetReq(string? Token, string? Password);
-record ProfileReq(string? Face, string? Body);
+record ProfileReq(string? Face, string? Body, string? HomeName, string? ResName, string? CurLoc);
 record AdminReq(string? Provider, Dictionary<string, string?>? Models, Dictionary<string, string?>? Keys, int? Daily, bool? AllowSignup);
 record TestReq(string? Provider);
-record ItemReq(string? Kind, string? Category, string? Color, string? Pattern, string? Desc, string? Image, string? Source);
-record PatchReq(string? Kind, string? Category);
+record ItemReq(string? Kind, string? Category, string? Color, string? Pattern, string? Desc, string? Image, string? Source, string? Loc, bool? Force);
+record PatchReq(string? Kind, string? Category, string? Loc);
 record WornReq(string? Day, List<string>? Ids);
 record AdviceReq(string? Inventory, string? Liked);
 // أسماء الحقول بالحروف الصغيرة عشان الـ JSON يطلع زي نسخة Node بالظبط
-record ItemOut(string id, string kind, string category, string color, string pattern, string desc, string? image, string? source, string added);
+record ItemOut(string id, string kind, string category, string color, string pattern, string desc, string? image, string? source, string added, string? loc);
 
 record SeedItem(string File, string Cat, string Color, string Pattern, string Desc);
 static class Seed
@@ -564,6 +584,24 @@ static class App
         if (b[0] == 0x89 && b[1] == 0x50 && b[2] == 0x4E && b[3] == 0x47) return "image/png";
         if (Encoding.ASCII.GetString(b, 0, 4) == "RIFF" && Encoding.ASCII.GetString(b, 8, 4) == "WEBP") return "image/webp";
         return null;
+    }
+}
+
+static class Colors
+{
+    static double Lin(double c) => c > 0.04045 ? Math.Pow((c + 0.055) / 1.055, 2.4) : c / 12.92;
+    static double F(double t) => t > 0.008856 ? Math.Cbrt(t) : 7.787 * t + 16.0 / 116;
+    public static (double L, double A, double B) Lab(string hex)
+    {
+        if (!App.IsHex(hex)) hex = "#888888";
+        double r = Lin(Convert.ToInt32(hex.Substring(1, 2), 16) / 255.0), g = Lin(Convert.ToInt32(hex.Substring(3, 2), 16) / 255.0), b = Lin(Convert.ToInt32(hex.Substring(5, 2), 16) / 255.0);
+        double x = F((r * .4124 + g * .3576 + b * .1805) / .95047), y = F(r * .2126 + g * .7152 + b * .0722), z = F((r * .0193 + g * .1192 + b * .9505) / 1.08883);
+        return (116 * y - 16, 500 * (x - y), 200 * (y - z));
+    }
+    public static double DeltaE(string a, string b)
+    {
+        var p = Lab(a); var q = Lab(b);
+        return Math.Sqrt(Math.Pow(p.L - q.L, 2) + Math.Pow(p.A - q.A, 2) + Math.Pow(p.B - q.B, 2));
     }
 }
 
@@ -735,7 +773,7 @@ static class Pw
 
 static class Db
 {
-    public const string ItemCols = "id, kind, category, color, pattern, descr, image, source, added";
+    public const string ItemCols = "id, kind, category, color, pattern, descr, image, source, added, loc";
 
     public static async Task<SqlConnection> Open() { var c = new SqlConnection(App.ConnStr); await c.OpenAsync(); return c; }
 
@@ -749,14 +787,15 @@ static class Db
     public static ItemOut ReadItem(SqlDataReader r)
     {
         string? S(int i) => r.IsDBNull(i) ? null : r.GetString(i);
-        return new ItemOut(r.GetString(0), S(1) ?? "item", S(2) ?? "shirt", S(3) ?? "#888888", S(4) ?? "", S(5) ?? "", S(6), S(7), S(8) ?? "");
+        return new ItemOut(r.GetString(0), S(1) ?? "item", S(2) ?? "shirt", S(3) ?? "#888888", S(4) ?? "", S(5) ?? "", S(6), S(7), S(8) ?? "", S(9));
     }
 
     public static async Task<object> Profile(SqlConnection c, string uid)
     {
-        await using var r = await Cmd(c, "SELECT face_image, body_image FROM dl_users WHERE id=@u", ("@u", uid)).ExecuteReaderAsync();
-        if (!await r.ReadAsync()) return new { face = (string?)null, body = (string?)null };
-        return new { face = r.IsDBNull(0) ? null : r.GetString(0), body = r.IsDBNull(1) ? null : r.GetString(1) };
+        await using var r = await Cmd(c, "SELECT face_image, body_image, home_name, res_name, cur_loc FROM dl_users WHERE id=@u", ("@u", uid)).ExecuteReaderAsync();
+        if (!await r.ReadAsync()) return new { };
+        string? S(int i) => r.IsDBNull(i) ? null : r.GetString(i);
+        return new { face = S(0), body = S(1), homeName = S(2), resName = S(3), curLoc = S(4) };
     }
 
     public static async Task<ItemOut?> FindItem(SqlConnection c, string id, string uid)
@@ -802,6 +841,10 @@ IF OBJECT_ID('dbo.dl_resets') IS NULL CREATE TABLE dbo.dl_resets(
 IF COL_LENGTH('dbo.dl_sessions','expires') IS NULL ALTER TABLE dbo.dl_sessions ADD expires DATETIME2 NULL;
 IF COL_LENGTH('dbo.dl_users','face_image') IS NULL ALTER TABLE dbo.dl_users ADD face_image CHAR(24) NULL;
 IF COL_LENGTH('dbo.dl_users','body_image') IS NULL ALTER TABLE dbo.dl_users ADD body_image CHAR(24) NULL;
+IF COL_LENGTH('dbo.dl_items','loc') IS NULL ALTER TABLE dbo.dl_items ADD loc VARCHAR(10) NULL;
+IF COL_LENGTH('dbo.dl_users','home_name') IS NULL ALTER TABLE dbo.dl_users ADD home_name NVARCHAR(40) NULL;
+IF COL_LENGTH('dbo.dl_users','res_name') IS NULL ALTER TABLE dbo.dl_users ADD res_name NVARCHAR(40) NULL;
+IF COL_LENGTH('dbo.dl_users','cur_loc') IS NULL ALTER TABLE dbo.dl_users ADD cur_loc VARCHAR(10) NULL;
 IF OBJECT_ID('dbo.dl_settings') IS NULL CREATE TABLE dbo.dl_settings(k NVARCHAR(50) NOT NULL PRIMARY KEY, v NVARCHAR(MAX) NOT NULL);
 ").ExecuteNonQueryAsync();
         // جلسات قديمة منتهية
