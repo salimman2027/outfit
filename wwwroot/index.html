@@ -715,7 +715,7 @@ function renderStage(miss){
   if(TRY&&TRY.key===current.key+GLASS){st.append(h('div',{class:'tryres'},h('img',{src:srcOf(TRY.image),alt:'إنت لابس طقم النهارده'}),h('div',{class:'row'},h('button',{class:'sm',onclick:()=>{TRY=null;renderStage()}},'اعرض القطع'),h('button',{class:'sm',onclick:()=>tryOn(true)},'اعملها تاني'))));return}
   const v=pickVariant(current);
   if(v){const box=h('div',{class:'tryres'},h('span',{class:'muted'},h('span',{class:'spin'}),' بيلبّسك...'));st.append(box);const myKey=current.key+GLASS;
-    modelAssets(v).then(({img,seg})=>{if(!current||current.key+GLASS!==myKey)return;const cv=renderModel(img,seg,{shirt:sh.color,pants:pa.color,shoes:so.color,belt:be?.color||null,layer:la?.color||null});
+    modelAssets(v).then(({img,seg})=>{if(!current||current.key+GLASS!==myKey)return;const cv=renderModel(img,seg,{shirt:sh.color,pants:pa.color,shoes:null,belt:be?.color||null,layer:la?.color||null});
       cv.style.cssText='max-width:100%;max-height:640px;width:auto;height:auto;border-radius:18px;box-shadow:var(--shadow)';cv.setAttribute('role','img');cv.setAttribute('aria-label','إنت لابس طقم النهارده');
       const strip=h('div',{class:'row',style:'justify-content:center'},...[la,sh,pa,be,so].filter(Boolean).map(x=>h('img',{src:src(x),alt:x.desc||CATS[x.category],title:x.desc||'',style:'width:54px;height:54px;object-fit:contain;border-radius:10px;background:var(--soft)'})));
       box.replaceChildren(...[cv,strip,(GLASS!=='none'&&v!==GLASS&&!current.la)?h('small',{class:'muted'},'مفيش صورة موديل بالنظارة دي، ارفعها من «صوري».'):null].filter(Boolean))}).catch(()=>{box.textContent='ماعرفتش أحمّل صورة الموديل.'});
