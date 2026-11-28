@@ -375,6 +375,7 @@ app.MapPut("/api/admin/settings", async (HttpContext ctx, AdminReq b) =>
                 else if (key.Length is >= 10 and <= 300) await Settings.Save("key_" + p, Settings.Prot!.Protect(key));
             }
     if (b.Daily is >= 1 and <= 1000) await Settings.Save("daily", b.Daily.Value.ToString());
+    if (b.ImageModel != null && Regex.IsMatch(b.ImageModel.Trim(), @"^[A-Za-z0-9._:\-/]{2,80}$")) await Settings.Save("model_gemini_image", b.ImageModel.Trim());
     if (b.AllowSignup != null) await Settings.Save("allow_signup", b.AllowSignup.Value ? "1" : "0");
     await Settings.Load();
     return Results.Json(Settings.Public());
@@ -387,6 +388,70 @@ app.MapPost("/api/admin/test", async (HttpContext ctx, TestReq b) =>
     var sw = System.Diagnostics.Stopwatch.StartNew();
     var text = await Ai.AskRaw("Reply with exactly this JSON and nothing else: {\"ok\":true}", null, null, 200, p);
     return Results.Json(new { ok = text.Contains("ok"), ms = sw.ElapsedMilliseconds, model = Settings.ModelFor(p), reply = App.Cut(text.Trim(), 120) });
+});
+
+// ---------- «شوفني لابسه»: صورتك + قطع الطقم ← صورة ليك لابسه (Gemini) ----------
+app.MapPost("/api/tryon", async (HttpContext ctx, TryOnReq b) =>
+{
+    var uid = await App.RequireUser(ctx);
+    var glasses = b.Glasses is "eye" or "sun" ? b.Glasses : "none";
+    var ids = (b.Ids ?? new()).Where(App.IsId).Distinct().Take(6).ToList();
+    if (ids.Count < 2) return Err(400, "اختار طقم الأول.");
+    await using var c = await Db.Open();
+    string? face = null, body = null;
+    await using (var r = await Db.Cmd(c, "SELECT face_image, body_image FROM dl_users WHERE id=@u", ("@u", uid)).ExecuteReaderAsync())
+        if (await r.ReadAsync()) { face = r.IsDBNull(0) ? null : r.GetString(0); body = r.IsDBNull(1) ? null : r.GetString(1); }
+    if (body == null) return Err(400, "ارفع صورتك الكاملة الأول من «صوري».");
+
+    var pieces = new List<ItemOut>();
+    foreach (var id in ids) { var it = await Db.FindItem(c, id, uid); if (it?.image != null) pieces.Add(it); }
+    if (pieces.Count < 2) return Err(400, "قطع الطقم مش لاقيها.");
+
+    var key = App.Sha(string.Join(",", pieces.Select(p => p.id + ":" + p.image).OrderBy(x => x)) + "|" + glasses + "|" + body + "|" + face);
+    if (b.Fresh != true)
+    {
+        var cached = await Db.Cmd(c, "SELECT image FROM dl_tryons WHERE user_id=@u AND k=@k", ("@u", uid), ("@k", key)).ExecuteScalarAsync() as string;
+        if (cached != null) return Results.Json(new { image = cached, cached = true });
+    }
+    if (!await Db.UseOnce(uid)) return Err(429, $"خلصت طلبات النهارده ({App.Daily}). كمّل بكرة.");
+
+    async Task<(byte[] data, string mime)?> Load(string? imgId)
+    {
+        if (imgId == null) return null;
+        var f = (string?)await Db.Cmd(c, "SELECT [file] FROM dl_images WHERE id=@i AND user_id=@u", ("@i", imgId), ("@u", uid)).ExecuteScalarAsync();
+        if (f == null) return null;
+        var path = Path.Combine(App.ImagesDir, f);
+        if (!File.Exists(path)) return null;
+        var data = await File.ReadAllBytesAsync(path);
+        return (data, App.ImageMime(data) ?? "image/jpeg");
+    }
+    var images = new List<(byte[] data, string mime)>();
+    var bodyImg = await Load(body); if (bodyImg == null) return Err(400, "صورتك الكاملة مش لاقيها، ارفعها تاني من «صوري».");
+    images.Add(bodyImg.Value);
+    var faceImg = await Load(face); if (faceImg != null) images.Add(faceImg.Value);
+    var names = new List<string>();
+    foreach (var p in pieces) { var im = await Load(p.image); if (im != null) { images.Add(im.Value); names.Add($"{Seed.English(p.category)} ({p.desc}, color {p.color})"); } }
+
+    var glassesText = glasses switch
+    {
+        "eye" => "He wears thin modern prescription eyeglasses with clear lenses.",
+        "sun" => "He wears stylish dark sunglasses.",
+        _ => "He wears no glasses.",
+    };
+    var prompt =
+        "Create one photorealistic full-length fashion photo of the SAME man shown in image 1 (full body)" + (faceImg != null ? " and image 2 (face close-up)" : "") + ". " +
+        "Keep his exact face, hairstyle, beard, skin tone, height and body shape; he must be clearly recognisable. " +
+        $"Dress him in exactly these garments, shown in the following images in order: {string.Join("; ", names)}. Match each garment's colour and style faithfully; shirt tucked in, belt visible if given. " +
+        glassesText + " " +
+        "Pose: standing facing the camera, relaxed and confident, one hand in his trouser pocket, framed from head to shoes. " +
+        "Background: plain light grey studio wall, soft natural light. No text, no logos, no watermark.";
+    var png = await Ai.Image(prompt, images);
+    var newId = App.NewId(); var file = newId + (App.ImageMime(png) == "image/png" ? ".png" : ".jpg");
+    await File.WriteAllBytesAsync(Path.Combine(App.ImagesDir, file), png);
+    await Db.Cmd(c, @"INSERT INTO dl_images(id,user_id,[file],created) VALUES(@i,@u,@f,SYSUTCDATETIME());
+DELETE FROM dl_tryons WHERE user_id=@u AND k=@k;
+INSERT INTO dl_tryons(user_id,k,image,created) VALUES(@u,@k,@i,SYSUTCDATETIME());", ("@i", newId), ("@u", uid), ("@f", file), ("@k", key)).ExecuteNonQueryAsync();
+    return Results.Json(new { image = newId, cached = false });
 });
 
 // ---------- Claude ----------
@@ -451,8 +516,9 @@ record AuthReq(string? Email, string? Password, bool? Remember);
 record ForgotReq(string? Email);
 record ResetReq(string? Token, string? Password);
 record ProfileReq(string? Face, string? Body, string? HomeName, string? ResName, string? CurLoc);
-record AdminReq(string? Provider, Dictionary<string, string?>? Models, Dictionary<string, string?>? Keys, int? Daily, bool? AllowSignup);
+record AdminReq(string? Provider, Dictionary<string, string?>? Models, Dictionary<string, string?>? Keys, int? Daily, bool? AllowSignup, string? ImageModel);
 record TestReq(string? Provider);
+record TryOnReq(List<string>? Ids, string? Glasses, bool? Fresh);
 record ItemReq(string? Kind, string? Category, string? Color, string? Pattern, string? Desc, string? Image, string? Source, string? Loc, bool? Force);
 record PatchReq(string? Kind, string? Category, string? Loc);
 record WornReq(string? Day, List<string>? Ids);
@@ -463,6 +529,7 @@ record ItemOut(string id, string kind, string category, string color, string pat
 record SeedItem(string File, string Cat, string Color, string Pattern, string Desc);
 static class Seed
 {
+    public static string English(string cat) => cat switch { "shirt" => "shirt", "jacket" => "sweater/jacket", "vest" => "vest", "pants" => "trousers", "shoes" => "shoes", "belt" => "belt", _ => cat };
     public static readonly SeedItem[] Items =
     {
         new("pants_beige.jpg", "pants", "#d6c4a3", "solid", "بنطلون بيج"),
@@ -612,6 +679,7 @@ static class Settings
     static readonly Dictionary<string, string> DefaultModels = new() { ["claude"] = "claude-sonnet-5-5", ["gemini"] = "gemini-2.5-flash", ["openai"] = "gpt-5-mini" };
     public static IDataProtector? Prot;
     public static string Provider = "claude";
+    public static string ImageModel = "gemini-2.5-flash-image";
     static Dictionary<string, string> models = new(), keys = new();
 
     public static string ModelFor(string p) => models.TryGetValue(p, out var m) ? m : p == "claude" && App.Model != "" ? App.Model : DefaultModels[p];
@@ -620,7 +688,7 @@ static class Settings
 
     public static object Public() => new
     {
-        provider = Provider, daily = App.Daily, allowSignup = App.AllowSignup,
+        provider = Provider, daily = App.Daily, allowSignup = App.AllowSignup, imageModel = ImageModel,
         providers = Providers.Select(p => new
         {
             id = p, label = Labels[p], model = ModelFor(p),
@@ -642,6 +710,7 @@ static class Settings
             if (all.TryGetValue("key_" + p, out var k)) { try { keys[p] = Prot!.Unprotect(k); } catch { /* مفتاح التشفير اتغيّر: لازم يتحط تاني */ } }
         }
         if (all.TryGetValue("provider", out var pr) && Providers.Contains(pr)) Provider = pr;
+        ImageModel = all.TryGetValue("model_gemini_image", out var im) ? im : "gemini-2.5-flash-image";
         if (all.TryGetValue("daily", out var d) && int.TryParse(d, out var dn)) App.Daily = dn;
         if (all.TryGetValue("allow_signup", out var a)) App.AllowSignup = a == "1";
     }
@@ -668,6 +737,34 @@ static class Ai
         var m = Regex.Match(text, @"\{[\s\S]*\}");
         if (!m.Success) return null;
         try { using var j = JsonDocument.Parse(m.Value); return j.RootElement.Clone(); } catch { return null; }
+    }
+
+    // توليد صورة بـ Gemini (الصورة الوحيدة المدعومة دلوقتي)
+    public static async Task<byte[]> Image(string prompt, List<(byte[] data, string mime)> images)
+    {
+        var key = Settings.KeyFor("gemini");
+        if (string.IsNullOrWhiteSpace(key)) throw new ApiError(503, "الميزة دي محتاجة مفتاح Gemini. حطه من «الإدارة».");
+        var model = Settings.ImageModel;
+        using var req = new HttpRequestMessage(HttpMethod.Post, $"https://generativelanguage.googleapis.com/v1beta/models/{Uri.EscapeDataString(model)}:generateContent");
+        req.Headers.Add("x-goog-api-key", key);
+        var parts = new List<object>();
+        foreach (var (data, mime) in images) parts.Add(new { inline_data = new { mime_type = mime, data = Convert.ToBase64String(data) } });
+        parts.Add(new { text = prompt });
+        req.Content = JsonContent.Create(new { contents = new[] { new { role = "user", parts } }, generationConfig = new { responseModalities = new[] { "TEXT", "IMAGE" } } }, options: Raw);
+        using var res = await App.Http.SendAsync(req);
+        var body = await res.Content.ReadAsStringAsync();
+        if (!res.IsSuccessStatusCode)
+        {
+            Console.Error.WriteLine($"Gemini image {(int)res.StatusCode}: {App.Cut(body, 400)}");
+            var why = (int)res.StatusCode switch { 401 or 403 => "المفتاح غلط أو مالوش صلاحية", 404 => $"موديل الصور «{model}» مش موجود", 429 => "الرصيد أو الحد خلص (فعّل الدفع في Google AI Studio)", 400 => "الطلب اترفض", _ => "الخدمة مش متاحة دلوقتي" };
+            throw new ApiError(502, $"Gemini: {why} ({(int)res.StatusCode}).");
+        }
+        using var doc = JsonDocument.Parse(body);
+        if (doc.RootElement.TryGetProperty("candidates", out var cs) && cs.GetArrayLength() > 0 && cs[0].TryGetProperty("content", out var cc) && cc.TryGetProperty("parts", out var ps))
+            foreach (var part in ps.EnumerateArray())
+                if ((part.TryGetProperty("inlineData", out var d) || part.TryGetProperty("inline_data", out d)) && d.TryGetProperty("data", out var b64))
+                    return Convert.FromBase64String(b64.GetString() ?? "");
+        throw new ApiError(502, "Gemini مارجعش صورة (ممكن رفض الطلب). جرّب تاني أو غيّر الصور.");
     }
 
     public static async Task<string> AskRaw(string prompt, byte[]? img, string? mime, int maxTokens, string? provider)
@@ -845,6 +942,7 @@ IF COL_LENGTH('dbo.dl_items','loc') IS NULL ALTER TABLE dbo.dl_items ADD loc VAR
 IF COL_LENGTH('dbo.dl_users','home_name') IS NULL ALTER TABLE dbo.dl_users ADD home_name NVARCHAR(40) NULL;
 IF COL_LENGTH('dbo.dl_users','res_name') IS NULL ALTER TABLE dbo.dl_users ADD res_name NVARCHAR(40) NULL;
 IF COL_LENGTH('dbo.dl_users','cur_loc') IS NULL ALTER TABLE dbo.dl_users ADD cur_loc VARCHAR(10) NULL;
+IF OBJECT_ID('dbo.dl_tryons') IS NULL CREATE TABLE dbo.dl_tryons(user_id CHAR(24) NOT NULL, k CHAR(64) NOT NULL, image CHAR(24) NOT NULL, created DATETIME2 NOT NULL, PRIMARY KEY(user_id, k));
 IF OBJECT_ID('dbo.dl_settings') IS NULL CREATE TABLE dbo.dl_settings(k NVARCHAR(50) NOT NULL PRIMARY KEY, v NVARCHAR(MAX) NOT NULL);
 ").ExecuteNonQueryAsync();
         // جلسات قديمة منتهية

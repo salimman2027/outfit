@@ -169,6 +169,12 @@ label.drop input{position:absolute;opacity:0;width:1px;height:1px}
 .sw button.own::after{content:"✓";position:absolute;inset:auto 2px 2px auto;font-size:12px;font-weight:800;color:#fff;background:var(--accent);border-radius:999px;width:16px;height:16px;line-height:16px;text-align:center}
 .dupbox{display:flex;gap:10px;align-items:center;flex-wrap:wrap;color:var(--danger);font-size:14px}
 .dupbox img{width:44px;height:44px;object-fit:contain;border-radius:8px;background:var(--soft)}
+.stagewrap{display:grid;gap:12px}
+.tryon{display:flex;gap:8px;flex-wrap:wrap;align-items:center;justify-content:center;background:var(--panel);border-radius:18px;padding:12px;box-shadow:var(--shadow)}
+.tryres{display:grid;gap:8px;justify-items:center}
+.tryres img{width:min(420px,100%);border-radius:18px;box-shadow:var(--shadow)}
+.spin{width:18px;height:18px;border-radius:50%;border:3px solid var(--line);border-top-color:var(--accent);animation:sp 1s linear infinite;display:inline-block;vertical-align:-4px}
+@keyframes sp{to{transform:rotate(360deg)}}
 .note{font-size:13px;color:var(--muted);margin-top:24px}
 @media(max-width:760px){.today,.split,.shop{grid-template-columns:minmax(0,1fr)}.stage{min-height:300px}}
 @media(prefers-reduced-motion:no-preference){.look figure{animation:rise .45s ease both}.look figure:nth-child(2){animation-delay:.08s}.look figure:nth-child(3){animation-delay:.16s}@keyframes rise{from{opacity:0;transform:translateY(12px)}}}
@@ -211,7 +217,7 @@ label.drop input{position:absolute;opacity:0;width:1px;height:1px}
     <div class="brand"><i></i><h2 style="margin:0">خلّينا نتعرف عليك</h2></div>
     <p class="sub" style="margin:0">حط صورتين ليك. هنستخدمهم عشان نوريك نفسك لابس الطقم بتاع كل يوم. صورك خاصة بحسابك وماحدش غيرك يشوفها.</p>
     <div class="slots">
-      <div class="slot"><label><input type="file" id="bodyFile" accept="image/*"><img id="bodyPrev" alt="" hidden><span id="bodyHint">صورة كاملة<br><small>واقف، من الراس للرجلين، ضهرك للحيطة</small></span></label>صورة بجسمك كله</div>
+      <div class="slot"><label><input type="file" id="bodyFile" accept="image/*"><img id="bodyPrev" alt="" hidden><span id="bodyHint">صورة كاملة<br><small>واقف قصاد الكاميرا، من الراس للرجلين، قدام حيطة فاضية</small></span></label>صورة بجسمك كله</div>
       <div class="slot"><label><input type="file" id="faceFile" accept="image/*"><img id="facePrev" alt="" hidden><span id="faceHint">سيلفي<br><small>وشك واضح وفي نور كويس</small></span></label>صورة لوشك</div>
     </div>
     <p class="err" id="onbErr" aria-live="polite" style="color:var(--danger);margin:0;min-height:1.4em"></p>
@@ -248,7 +254,14 @@ label.drop input{position:absolute;opacity:0;width:1px;height:1px}
         </div>
         <p class="why" id="why"></p>
       </div>
-      <div class="stage" id="stage"></div>
+      <div class="stagewrap">
+        <div class="stage" id="stage"></div>
+        <div class="tryon" id="tryBar" hidden>
+          <span class="seg" id="glassSeg"></span>
+          <button class="primary" id="tryBtn">شوفني لابسه</button>
+          <span class="muted" id="tryStatus" aria-live="polite" style="flex-basis:100%;text-align:center"></span>
+        </div>
+      </div>
     </div>
   </section>
 
@@ -578,11 +591,30 @@ function suggest(){
   $('why').textContent=why+(reused?' (فيه قطعة شبه حاجة لبستها قريب؛ دولابك محتاج تنويع، شوف «ناقصني إيه»)':'');renderStage();
 }
 function fig(it,label){return h('figure',{},h('img',{src:src(it),alt:label}),h('figcaption',{},h('b',{},label),h('span',{},dot(it.color),cname(it.color)),it.desc?h('small',{class:'muted'},it.desc):null))}
+let GLASS='none',TRY=null;
+const GLASSES=[['none','من غير نظارة'],['eye','نظارة نظر'],['sun','نظارة شمس']];
+function renderTry(){
+  $('tryBar').hidden=!current;
+  $('glassSeg').replaceChildren(...GLASSES.map(([k,t])=>h('button',{'aria-pressed':GLASS===k,onclick:()=>{GLASS=k;renderTry()}},t)));
+}
+async function tryOn(fresh){
+  if(!current)return;
+  if(!PROFILE.body){$('tryStatus').textContent='محتاج صورتك الكاملة الأول.';openOnb();return}
+  const ids=[current.sh,current.pa,current.so,current.la,current.be].filter(Boolean).map(x=>x.id);
+  const b=$('tryBtn');b.disabled=true;$('tryStatus').replaceChildren(h('span',{class:'spin'}),' بيعمل صورتك... (10 إلى 30 ثانية)');
+  try{const r=await post('/api/tryon',{ids,glasses:GLASS,fresh:!!fresh});TRY={key:current.key+GLASS,image:r.image};$('tryStatus').textContent=r.cached?'دي صورة اتعملت قبل كده لنفس الطقم.':'';renderStage()}
+  catch(e){$('tryStatus').textContent=e.message||'ماعرفتش أعمل الصورة.'}
+  b.disabled=false;
+}
+$('tryBtn').onclick=()=>tryOn(false);
 function renderStage(miss){
+  $('tryBar').hidden=!current||!!miss;
   const st=$('stage');st.replaceChildren();$('again').disabled=$('wear').disabled=!current;
   if(miss){st.append(h('div',{class:'empty'},h('b',{},'ناقص قطع'),'عشان أقترح محتاج على الأقل: '+miss.map(c=>CATS[c]).join('، ')+'.',h('br'),h('button',{class:'primary',style:'margin-top:12px',onclick:()=>show('split')},'حلّل صور')));return}
   if(!current){st.append(h('div',{class:'empty'},h('b',{},items.length?'جاهز':'الدولاب فاضي'),items.length?'دوس «اقترح عليّ» وأنا أختارلك من دولابك.':'ضيف لبسك الأول من «حلّل صور».'));return}
   const {sh,pa,so,la,be}=current,look=h('div',{class:'look'});
+  renderTry();
+  if(TRY&&TRY.key===current.key+GLASS){st.append(h('div',{class:'tryres'},h('img',{src:srcOf(TRY.image),alt:'إنت لابس طقم النهارده'}),h('div',{class:'row'},h('button',{class:'sm',onclick:()=>{TRY=null;renderStage()}},'اعرض القطع'),h('button',{class:'sm',onclick:()=>tryOn(true)},'اعملها تاني'))));return}
   look.append(la?h('div',{class:'pair'},fig(la,CATS[la.category]),fig(sh,'قميص تحته')):fig(sh,CATS.shirt),fig(pa,CATS.pants),be?fig(be,CATS.belt):null,fig(so,CATS.shoes));st.append(look);
 }
 $('suggest').onclick=suggest;$('again').onclick=suggest;
@@ -804,6 +836,7 @@ function admRender(){
       h('header',{},h('b',{},p.label),h('span',{class:'tag'+(p.key?' ok':'')},p.key?(p.keySource==='config'?'مفتاح من الإعدادات':'المفتاح محفوظ'):'مفيش مفتاح')),
       h('label',{class:'use'},h('input',{type:'radio',name:'aiProv',value:p.id,checked:ADM.provider===p.id,onchange:()=>{ADM.provider=p.id;for(const c of document.querySelectorAll('.aicard'))c.classList.toggle('on',c.contains(document.querySelector(`input[value="${p.id}"]`)))}}),'استخدمه للتحليل والترشيحات'),
       h('label',{},'الموديل',h('input',{id:'m_'+p.id,value:p.model,list:'dl_'+p.id,dir:'ltr'}),dl),
+      p.id==='gemini'?h('label',{},'موديل الصور («شوفني لابسه»)',h('input',{id:'imgModel',value:ADM.imageModel||'gemini-2.5-flash-image',list:'dl_img',dir:'ltr'}),h('datalist',{id:'dl_img'},...['gemini-2.5-flash-image','gemini-3.1-flash-image-preview','gemini-3-pro-image-preview'].map(m=>h('option',{value:m})))):null,
       h('label',{},'API key',h('span',{class:'pw'},keyIn,eyeB)),
       h('div',{class:'row'},h('button',{class:'sm',onclick:()=>admTest(p.id)},'اختبر'),
         p.key?h('button',{class:'sm danger',onclick:async()=>{await admSave({keys:{[p.id]:''}});$('admStatus').textContent=`اتمسح مفتاح ${p.label}.`}},'امسح المفتاح'):null,
@@ -813,7 +846,7 @@ function admRender(){
 async function admLoad(){try{ADM=await api('/api/admin/settings');admRender()}catch(e){$('admStatus').textContent=e.message||'ماعرفتش أحمّل الإعدادات.'}}
 async function admSave(extra){
   const body=extra||{provider:ADM.provider,daily:+$('admDaily').value,allowSignup:$('admSignup').checked,models:{},keys:{}};
-  if(!extra)for(const p of ADM.providers){body.models[p.id]=$('m_'+p.id).value.trim();const k=$('k_'+p.id).value.trim();if(k)body.keys[p.id]=k}
+  if(!extra){for(const p of ADM.providers){body.models[p.id]=$('m_'+p.id).value.trim();const k=$('k_'+p.id).value.trim();if(k)body.keys[p.id]=k}if($('imgModel'))body.imageModel=$('imgModel').value.trim()}
   ADM=await api('/api/admin/settings',{method:'PUT',body:JSON.stringify(body)});admRender();return ADM;
 }
 $('admSave').onclick=async()=>{const b=$('admSave');b.disabled=true;$('admStatus').textContent='بحفظ...';
