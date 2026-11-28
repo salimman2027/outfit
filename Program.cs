@@ -200,14 +200,28 @@ app.MapPost("/api/seed", async (HttpContext ctx) =>
     foreach (var s in Seed.Items)
     {
         // لو عندك قطعة بنفس النوع ونفس الوصف، مانكررهاش
-        if (await Db.Cmd(c, "SELECT TOP 1 1 FROM dl_items WHERE user_id=@u AND category=@c AND descr=@d", ("@u", uid), ("@c", s.Cat), ("@d", s.Desc)).ExecuteScalarAsync() != null)
-        { skipped++; continue; }
+        // القطعة موجودة؟ حدّث صورتها بالصورة الجديدة بدل ما نكررها
+        var (oldId, oldImg) = ("", "");
+        await using (var r = await Db.Cmd(c, "SELECT TOP 1 id, image FROM dl_items WHERE user_id=@u AND category=@c AND descr=@d", ("@u", uid), ("@c", s.Cat), ("@d", s.Desc)).ExecuteReaderAsync())
+            if (await r.ReadAsync()) { oldId = r.GetString(0); oldImg = r.IsDBNull(1) ? "" : r.GetString(1); }
+        if (oldId != "")
+        {
+            var fresh = await CopyImage(s.File);
+            await Db.Cmd(c, "UPDATE dl_items SET image=@im WHERE id=@i", ("@im", fresh), ("@i", oldId)).ExecuteNonQueryAsync();
+            if (oldImg != "" && await Db.Cmd(c, "SELECT TOP 1 1 FROM dl_items WHERE image=@x OR source=@x", ("@x", oldImg)).ExecuteScalarAsync() == null)
+            {
+                var f = (string?)await Db.Cmd(c, "SELECT [file] FROM dl_images WHERE id=@x", ("@x", oldImg)).ExecuteScalarAsync();
+                if (f != null) { try { File.Delete(Path.Combine(App.ImagesDir, f)); } catch { } }
+                await Db.Cmd(c, "DELETE FROM dl_images WHERE id=@x", ("@x", oldImg)).ExecuteNonQueryAsync();
+            }
+            skipped++; continue;
+        }
         var img = await CopyImage(s.File);
         await Db.Cmd(c, "INSERT INTO dl_items(id,user_id,kind,category,color,pattern,descr,image,source,added) VALUES(@i,@u,'item',@c,@co,@p,@d,@im,@s,@a)",
             ("@i", App.NewId()), ("@u", uid), ("@c", s.Cat), ("@co", s.Color), ("@p", s.Pattern), ("@d", s.Desc), ("@im", img), ("@s", null), ("@a", App.Today())).ExecuteNonQueryAsync();
         added++;
     }
-    return Results.Json(new { added, skipped });
+    return Results.Json(new { added, refreshed = skipped });
 });
 
 // ---------- الدولاب ----------
