@@ -1017,7 +1017,7 @@ const MK={cat:'shirt',hex:null,named:true},MK_COLORS=['أبيض','أوف واي�
 const typeName=c=>({shirt:'قميص',jacket:'كنزة',pants:'بنطلون',shoes:'جزمة',belt:'حزام'})[c];
 function mkRender(){
   $('mkTypes').replaceChildren(...TPL_CATS.map(c=>h('button',{'aria-pressed':MK.cat===c,onclick:()=>{MK.cat=c;mkRender();mkPreview()}},typeName(c))));
-  $('mkSw').replaceChildren(...MK_COLORS.filter(n=>PAL[n]).map(n=>{const own=items.some(x=>x.category===MK.cat&&(!x.loc||x.loc===LOC.pick.mk)&&dE(x.color,PAL[n])<14);return h('button',{title:own?n+' (عندك)':n,'aria-label':own?n+'، عندك':n,class:own?'own':'','aria-pressed':MK.hex===PAL[n],style:'background:'+PAL[n],onclick:()=>{MK.hex=PAL[n];$('mkColor').value=PAL[n];mkRender();mkPreview()}})}));
+  $('mkSw').replaceChildren(...MK_COLORS.filter(n=>PAL[n]).map(n=>{const mine=items.filter(x=>x.category===MK.cat&&dE(x.color,PAL[n])<14),own=mine.length>0,where=[...new Set(mine.map(x=>x.loc?placeName(x.loc):''))].filter(Boolean).join(' و ');return h('button',{title:own?n+' (عندك'+(where?' في '+where:'')+')':n,'aria-label':own?n+'، عندك':n,class:own?'own':'','aria-pressed':MK.hex===PAL[n],style:'background:'+PAL[n],onclick:()=>{MK.hex=PAL[n];$('mkColor').value=PAL[n];mkRender();mkPreview()}})}));
 }
 let mkTick=0;
 async function mkPreview(){
@@ -1180,7 +1180,7 @@ async function admTest(id){const r=$('r_'+id);r.className='res muted';r.textCont
 /* ---------- tabs ---------- */
 function show(v){if(v==='admin'&&IS_ADMIN)admLoad();for(const b of document.querySelectorAll('nav button'))b.setAttribute('aria-selected',b.dataset.v===v);for(const s of document.querySelectorAll('.view'))s.classList.toggle('on',s.id==='v-'+v)}
 for(const b of document.querySelectorAll('nav button'))b.onclick=()=>show(b.dataset.v);
-function renderAll(){renderPlaces();renderCloset();renderLaundry();renderShop();if(current&&!items.some(i=>i.id===current.sh.id))current=null;renderStage()}
+function renderAll(){renderPlaces();renderCloset();renderLaundry();mkRender();renderShop();if(current&&!items.some(i=>i.id===current.sh.id))current=null;renderStage()}
 renderSplit();initStore();
 if('serviceWorker' in navigator)navigator.serviceWorker.register('/sw.js').catch(()=>{});
 }
