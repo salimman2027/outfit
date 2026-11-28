@@ -182,6 +182,35 @@ app.MapPut("/api/profile", async (HttpContext ctx, ProfileReq b) =>
     return Results.Json(await Db.Profile(c, uid));
 });
 
+// ---------- لبس جاهز (صور مازاراتي في wwwroot/seed) ----------
+app.MapPost("/api/seed", async (HttpContext ctx) =>
+{
+    var uid = await App.RequireUser(ctx);
+    var dir = Path.Combine(app.Environment.WebRootPath, "seed");
+    if (!Directory.Exists(dir)) return Err(404, "مفيش صور جاهزة على السيرفر.");
+    await using var c = await Db.Open();
+    async Task<string> CopyImage(string name)
+    {
+        var id = App.NewId(); var file = id + ".jpg";
+        File.Copy(Path.Combine(dir, name), Path.Combine(App.ImagesDir, file));
+        await Db.Cmd(c, "INSERT INTO dl_images(id,user_id,[file],created) VALUES(@i,@u,@f,SYSUTCDATETIME())", ("@i", id), ("@u", uid), ("@f", file)).ExecuteNonQueryAsync();
+        return id;
+    }
+    string? source = null; int added = 0, skipped = 0;
+    foreach (var s in Seed.Items)
+    {
+        // لو عندك قطعة بنفس النوع ونفس الوصف، مانكررهاش
+        if (await Db.Cmd(c, "SELECT TOP 1 1 FROM dl_items WHERE user_id=@u AND category=@c AND descr=@d", ("@u", uid), ("@c", s.Cat), ("@d", s.Desc)).ExecuteScalarAsync() != null)
+        { skipped++; continue; }
+        source ??= await CopyImage("mazarati.jpg");
+        var img = await CopyImage(s.File);
+        await Db.Cmd(c, "INSERT INTO dl_items(id,user_id,kind,category,color,pattern,descr,image,source,added) VALUES(@i,@u,'item',@c,@co,@p,@d,@im,@s,@a)",
+            ("@i", App.NewId()), ("@u", uid), ("@c", s.Cat), ("@co", s.Color), ("@p", s.Pattern), ("@d", s.Desc), ("@im", img), ("@s", source), ("@a", App.Today())).ExecuteNonQueryAsync();
+        added++;
+    }
+    return Results.Json(new { added, skipped });
+});
+
 // ---------- الدولاب ----------
 app.MapGet("/api/state", async (HttpContext ctx) =>
 {
@@ -356,6 +385,23 @@ record WornReq(string? Day, List<string>? Ids);
 record AdviceReq(string? Inventory, string? Liked);
 // أسماء الحقول بالحروف الصغيرة عشان الـ JSON يطلع زي نسخة Node بالظبط
 record ItemOut(string id, string kind, string category, string color, string pattern, string desc, string? image, string? source, string added);
+
+record SeedItem(string File, string Cat, string Color, string Pattern, string Desc);
+static class Seed
+{
+    public static readonly SeedItem[] Items =
+    {
+        new("shirt_blue.jpg", "shirt", "#b4bfe6", "striped", "قميص لبني مقلم"),
+        new("pants_olive.jpg", "pants", "#6f7653", "solid", "بنطلون زيتي"),
+        new("shoes_brown.jpg", "shoes", "#9a5a2e", "solid", "جزمة جلد بني"),
+        new("sweater_camel.jpg", "jacket", "#dca16a", "textured", "كنزة جملي"),
+        new("sweater_grey.jpg", "jacket", "#a09c9d", "textured", "كنزة رمادي رقبة V"),
+        new("pants_black.jpg", "pants", "#201c1c", "solid", "بنطلون أسود"),
+        new("shoes_black.jpg", "shoes", "#1a1a1a", "solid", "جزمة جلد سودا"),
+        new("sweater_navy.jpg", "jacket", "#2e3c58", "textured", "كنزة كحلي بسوستة"),
+        new("pants_grey.jpg", "pants", "#7a7a7c", "solid", "بنطلون رمادي"),
+    };
+}
 
 class ApiError : Exception { public int Status { get; } public ApiError(int s, string m) : base(m) { Status = s; } }
 
