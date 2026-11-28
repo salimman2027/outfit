@@ -561,21 +561,43 @@ app.MapPost("/api/advice", async (HttpContext ctx, AdviceReq b) =>
     return Results.Json(new { items = outList });
 });
 
-app.MapGet("/api/weather", async (HttpContext ctx, string? city) =>
+app.MapGet("/api/weather", async (HttpContext ctx, string? city, double? lat, double? lon) =>
 {
     await App.RequireUser(ctx);
-    city = App.Cut(city, 80); if (city == "") city = "Riyadh";
+    var inv = System.Globalization.CultureInfo.InvariantCulture;
     try
     {
-        using var g = JsonDocument.Parse(await App.Http.GetStringAsync($"https://geocoding-api.open-meteo.com/v1/search?count=1&language=ar&name={Uri.EscapeDataString(city)}"));
-        if (!g.RootElement.TryGetProperty("results", out var rs) || rs.GetArrayLength() == 0) return Err(404, "مالقيتش المدينة دي.");
-        var pl = rs[0];
-        var lat = pl.GetProperty("latitude").GetDouble().ToString(System.Globalization.CultureInfo.InvariantCulture);
-        var lon = pl.GetProperty("longitude").GetDouble().ToString(System.Globalization.CultureInfo.InvariantCulture);
-        using var w = JsonDocument.Parse(await App.Http.GetStringAsync($"https://api.open-meteo.com/v1/forecast?latitude={lat}&longitude={lon}&daily=temperature_2m_max,temperature_2m_min&timezone=auto&forecast_days=1"));
+        string name;
+        if (lat is double la && lon is double lo && la is >= -90 and <= 90 && lo is >= -180 and <= 180)
+        {
+            // من الـ GPS: نجيب اسم المدينة من OpenStreetMap
+            name = "مكانك";
+            try
+            {
+                using var req = new HttpRequestMessage(HttpMethod.Get, $"https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=10&accept-language=ar&lat={la.ToString(inv)}&lon={lo.ToString(inv)}");
+                req.Headers.UserAgent.ParseAdd("Dolaby/1.0 (outfit.premiumasp.net)");
+                using var res = await App.Http.SendAsync(req);
+                using var g = JsonDocument.Parse(await res.Content.ReadAsStringAsync());
+                if (g.RootElement.TryGetProperty("address", out var ad))
+                    foreach (var k in new[] { "city", "town", "village", "county", "state" })
+                        if (ad.TryGetProperty(k, out var v) && v.GetString() is string sv && sv != "") { name = sv; break; }
+            }
+            catch { }
+            lat = Math.Round(la, 3); lon = Math.Round(lo, 3);
+        }
+        else
+        {
+            city = App.Cut(city, 80); if (city == "") city = "الرياض";
+            using var g = JsonDocument.Parse(await App.Http.GetStringAsync($"https://geocoding-api.open-meteo.com/v1/search?count=1&language=ar&name={Uri.EscapeDataString(city)}"));
+            if (!g.RootElement.TryGetProperty("results", out var rs) || rs.GetArrayLength() == 0) return Err(404, "مالقيتش المدينة دي.");
+            var pl = rs[0];
+            lat = pl.GetProperty("latitude").GetDouble(); lon = pl.GetProperty("longitude").GetDouble();
+            name = pl.GetProperty("name").GetString() ?? city;
+        }
+        using var w = JsonDocument.Parse(await App.Http.GetStringAsync($"https://api.open-meteo.com/v1/forecast?latitude={lat!.Value.ToString(inv)}&longitude={lon!.Value.ToString(inv)}&daily=temperature_2m_max,temperature_2m_min&timezone=auto&forecast_days=1"));
         var d = w.RootElement.GetProperty("daily");
         double max = d.GetProperty("temperature_2m_max")[0].GetDouble(), min = d.GetProperty("temperature_2m_min")[0].GetDouble();
-        return Results.Json(new { city = pl.GetProperty("name").GetString(), temp = (int)Math.Round((max + min) / 2), max, min });
+        return Results.Json(new { city = name, temp = (int)Math.Round((max + min) / 2), max, min });
     }
     catch (ApiError) { throw; }
     catch { return Err(502, "مش قادر أجيب الطقس دلوقتي."); }
