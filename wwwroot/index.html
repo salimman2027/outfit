@@ -487,24 +487,32 @@ function openOnb(){$('onbErr').textContent='';for(const k of ['face','body']){ON
 for(const k of ['face','body'])$(k+'File').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{const img=await loadImg(f);ONB[k]=img;const p=$(k+'Prev');p.src=img.src;p.hidden=false;$(k+'Hint').hidden=true}catch{$('onbErr').textContent='الصورة دي مش راضية تفتح.'}};
 $('onbLater').onclick=()=>{try{sessionStorage.setItem('dolaby-onb-later','1')}catch{}$('onb').hidden=true};
 $('myPhotos').onclick=openOnb;
-const MPEND={};
+const MPEND=[],MNEW={glasses:'none',layer:'none'},MDEL=new Set();
+const segBtns=(obj,key,names)=>h('span',{class:'seg'},...Object.entries(names).map(([k,t])=>h('button',{type:'button','aria-pressed':obj[key]===k,onclick:()=>{obj[key]=k;renderModelSlots()}},t)));
+const tagText=v=>[GL_NAMES[v.glasses],LY_NAMES[v.layer]].join(' · ');
 function renderModelSlots(){
-  $('modelSlots').replaceChildren(...MODEL_VARIANTS.map(([v,t])=>{
-    const inp=h('input',{type:'file',accept:'image/*',onchange:async e=>{const f=e.target.files[0];if(!f)return;$('onbErr').textContent='بيقص القطع...';
-      try{const img=await loadImg(f);await new Promise(r=>setTimeout(r,30));const seg=segmentModel(img,v==='jacket'||v==='vest');
-        const counts=[0,0,0,0,0,0];for(const l of seg.labels)counts[l]++;
-        if(counts[1]<seg.labels.length*.02||counts[2]<seg.labels.length*.02){$('onbErr').textContent='مقدرتش ألاقي القميص والبنطلون في الصورة دي. جرّب صورة أوضح.';return}
-        MPEND[v]={img,seg};$('onbErr').textContent='';renderModelSlots()}catch{$('onbErr').textContent='الصورة دي مش راضية تفتح.'}}});
-    const pend=MPEND[v],saved=PROFILE.model?.[v];let prev=null;
-    if(pend){prev=renderModel(pend.img,pend.seg,{shirt:'#c8553d',pants:'#1f2d4d',shoes:'#181818',layer:'#b8864f'});prev.style.cssText='position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:var(--soft)'}
-    return h('div',{class:'slot'},h('label',{style:'aspect-ratio:3/4'},inp,prev||(saved?h('img',{src:srcOf(saved.base),alt:''}):h('span',{},'+'))),t+(pend?' (معاينة)':saved?' ✓':''));
-  }));
+  const tiles=[];
+  for(const v of variants())if(!MDEL.has(v.id))tiles.push(h('div',{class:'slot'},h('label',{style:'aspect-ratio:3/4'},h('img',{src:srcOf(v.base),alt:''})),
+    h('small',{},tagText(v)),v.shoe?h('small',{},dot(v.shoe),'جزمة '+cname(v.shoe)):null,h('button',{class:'sm danger',type:'button',onclick:()=>{MDEL.add(v.id);renderModelSlots()}},'شيل')));
+  MPEND.forEach((p,k)=>{const prev=renderModel(p.img,p.seg,{shirt:'#c8553d',pants:'#1f2d4d',layer:'#b8864f'});prev.style.cssText='position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:var(--soft)';
+    tiles.push(h('div',{class:'slot'},h('label',{style:'aspect-ratio:3/4'},prev),h('small',{},tagText(p)+' (جديدة)'),p.seg.shoe?h('small',{},dot(p.seg.shoe),'جزمة '+cname(p.seg.shoe)):null,h('button',{class:'sm',type:'button',onclick:()=>{MPEND.splice(k,1);renderModelSlots()}},'شيل')))});
+  const inp=h('input',{type:'file',accept:'image/*',multiple:true,onchange:async e=>{
+    for(const f of e.target.files){$('onbErr').textContent='بيقص القطع...';await new Promise(r=>setTimeout(r,30));
+      try{const img=await loadImg(f),seg=segmentModel(img,MNEW.layer!=='none'),c=[0,0,0,0,0,0];for(const l of seg.labels)c[l]++;
+        if(c[1]<seg.labels.length*.02||c[2]<seg.labels.length*.02){$('onbErr').textContent='مقدرتش ألاقي القميص والبنطلون في صورة منهم. جرّب صورة أوضح.';continue}
+        MPEND.push({img,seg,glasses:MNEW.glasses,layer:MNEW.layer});$('onbErr').textContent=''}catch{$('onbErr').textContent='صورة مش راضية تفتح.'}}
+    renderModelSlots()}});
+  $('modelSlots').replaceChildren(...tiles,h('div',{class:'slot',style:'grid-column:1/-1;text-align:start'},
+    h('div',{class:'row'},segBtns(MNEW,'glasses',GL_NAMES),segBtns(MNEW,'layer',LY_NAMES)),
+    h('label',{style:'aspect-ratio:auto;min-height:60px;flex-direction:row;gap:8px'},inp,'+ ضيف صورة موديل بالاختيارات دي'),
+    h('small',{class:'muted'},'لون الجزمة بيتعرف لوحده. لو عندك صورة لكل جزمة، السيستم بيختار الصورة اللي جزمتها زي جزمة الطقم.')));
 }
 $('modelBox').addEventListener('toggle',renderModelSlots);
 $('onbSave').onclick=async()=>{
-  if(Object.keys(MPEND).length){const b=$('onbSave');b.disabled=true;$('onbErr').textContent='بحفظ صور الموديل...';
-    try{const model={};for(const [v,{img,seg}] of Object.entries(MPEND)){model[v]={base:await upload(await toBlob(img,1600)),label:await upload(await labelsToBlob(seg))}}
-      PROFILE=await api('/api/profile',{method:'PUT',body:JSON.stringify({model})});for(const k in MPEND)delete MPEND[k];$('onbErr').textContent='';renderAll()}
+  if(MPEND.length||MDEL.size){const b=$('onbSave');b.disabled=true;$('onbErr').textContent='بحفظ صور الموديل...';
+    try{const model={};for(const id of MDEL)model[id]=null;
+      for(const p of MPEND){const id='v'+Math.random().toString(36).slice(2,10);model[id]={base:await upload(await toBlob(p.img,1600)),label:await upload(await labelsToBlob(p.seg)),glasses:p.glasses,layer:p.layer,shoe:p.seg.shoe||''}}
+      PROFILE=await api('/api/profile',{method:'PUT',body:JSON.stringify({model})});MPEND.length=0;MDEL.clear();$('onbErr').textContent='';renderAll()}
     catch(e){$('onbErr').textContent=e.message||'ماعرفتش أحفظ.';b.disabled=false;return}b.disabled=false;
     if(!ONB.face&&!ONB.body){$('onb').hidden=true;setStatus('صور الموديل اتحفظت.');return}}
   if(!ONB.face&&!ONB.body){$('onb').hidden=true;return}
@@ -596,15 +604,21 @@ function segmentModel(img,withLayer){
   const mr=Math.max(...rows);let b0=-1,b1=-1;for(let y=0;y<H;y++)if(rows[y]>.5*mr&&mr>5){if(b0<0)b0=y;b1=y}
   for(let i=0;i<N;i++){if(!F[i])continue;const y=i/W|0;
     if(b0>=0&&y>=b0-1&&y<=b1+1&&L[i]<58&&A[i]>2)belt[i]=1;
-    if(FG0[i]&&!shirt[i]&&inBand(i,.38,.93)&&Math.hypot(A[i]-S.pants[1],B[i]-S.pants[2])<9&&Math.abs(L[i]-S.pants[0])<24)pants[i]=1;
+    if(FG0[i]&&!shirt[i]&&inBand(i,.38,.97)&&Math.hypot(A[i]-S.pants[1],B[i]-S.pants[2])<9&&Math.abs(L[i]-S.pants[0])<(inBand(i,.88,.97)?12:24))pants[i]=1;
     if(withLayer&&!shirt[i]&&!belt[i]&&inBand(i,.16,.62)&&dist(i,S.skin)>12&&L[i]<55)layer[i]=1}
   for(let i=0;i<N;i++)if(F[i]&&!pants[i]&&FG0[i]&&inBand(i,.86,1.01)&&(L[i]<22||(L[i]<75&&Math.hypot(A[i]-S.shoes[1],B[i]-S.shoes[2])<12&&Math.hypot(A[i],B[i])>5)))shoes[i]=1;
   const clean=(M,cl,doFill)=>{let o=keepBig(open(close(M,cl),1),.08);return doFill?fill(o):o};
   const near8=di(shirt,8);for(let i=0;i<N;i++)if(near8[i]&&F[i]&&!shirt[i]&&!pants[i]&&!belt[i]&&inBand(i,.10,.62)&&Math.hypot((L[i]-S.shirt[0])*.15,A[i]-S.shirt[1],B[i]-S.shirt[2])<11&&dist(i,S.skin)>10)shirt[i]=1;
   const pa0=pants;const sh=(()=>{const f=clean(shirt,4,true),near=di(shirt,4),o=new Uint8Array(N);for(let i=0;i<N;i++)o[i]=f[i]&near[i];return o})(),pa=(()=>{const f=clean(pants,3,true);for(let i=0;i<N;i++)if(!FG0[i])f[i]=0;return f})(),so=clean(shoes,2,true),be=clean(belt,1,false),la=withLayer?clean(layer,3,true):new Uint8Array(N);
+  /* البنطلون لحد الجزمة: كمّل كل عمود لتحت لو اللون لسه رمادي البنطلون */
+  for(let x=0;x<W;x++){let yl=-1;for(let y=H-1;y>=0;y--)if(pa[y*W+x]){yl=y;break}if(yl<y0+Hh*.86)continue;
+    for(let y=yl+1;y<Math.min(H,yl+Hh*.06);y++){const i=y*W+x;if(so[i]||Math.hypot(A[i]-S.pants[1],B[i]-S.pants[2])>9||Math.abs(L[i]-S.pants[0])>28)break;pa[i]=1}}
   const out=new Uint8Array(N);
   for(let i=0;i<N;i++){out[i]=be[i]?4:pa[i]?2:la[i]&&!sh[i]?5:sh[i]?1:so[i]?3:0}
-  return {w:W,h:H,labels:out};
+  let sr=[],sg=[],sb=[];for(let i=0;i<N;i++)if(out[i]===3){sr.push(px[i*4]);sg.push(px[i*4+1]);sb.push(px[i*4+2])}
+  const md=v=>{v.sort((a,b)=>a-b);return v[v.length>>1]|0};
+  const shoe=sr.length>50?'#'+[md(sr),md(sg),md(sb)].map(v=>v.toString(16).padStart(2,'0')).join(''):'';
+  return {w:W,h:H,labels:out,shoe};
 }
 /* labels <-> PNG (red channel = class*40) */
 function labelsToBlob(seg){const c=document.createElement('canvas');c.width=seg.w;c.height=seg.h;const g=c.getContext('2d'),d=g.createImageData(seg.w,seg.h);
@@ -626,14 +640,17 @@ function renderModel(img,seg,colors){
   g.putImageData(d,0,0);return c;
 }
 
-const MODEL_VARIANTS=[['plain','عادي'],['eye','نظارة نظر'],['sun','نظارة شمس'],['jacket','بجاكت'],['vest','بفيست']];
+const GL_NAMES={none:'من غير نظارة',eye:'نظارة نظر',sun:'نظارة شمس'},LY_NAMES={none:'قميص بس',jacket:'بجاكت',vest:'بفيست'};
+const vmeta=(id,m)=>({id,base:m.base,label:m.label,glasses:m.glasses||(['eye','sun'].includes(id)?id:'none'),layer:m.layer||(['jacket','vest'].includes(id)?id:'none'),shoe:m.shoe||''});
+const variants=()=>Object.entries(PROFILE.model||{}).map(([k,m])=>vmeta(k,m));
 const MCACHE={};
-async function modelAssets(v){const m=PROFILE.model?.[v];if(!m)return null;const k=m.base+m.label;
+async function modelAssets(m){if(!m)return null;const k=m.base+m.label;
   return MCACHE[k]??=(async()=>{const [img,lab]=await Promise.all([loadUrl(srcOf(m.base)),loadUrl(srcOf(m.label))]);return {img,seg:labelsFromImage(lab)}})()}
 const loadUrl=u=>new Promise((ok,no)=>{const i=new Image();i.onload=()=>ok(i);i.onerror=no;i.src=u});
-function pickVariant(o){const has=v=>!!PROFILE.model?.[v];
-  if(o.la){const v=o.la.category==='vest'?'vest':'jacket';if(has(v))return v}
-  if(GLASS!=='none'&&has(GLASS))return GLASS;return has('plain')?'plain':MODEL_VARIANTS.map(x=>x[0]).find(has)||null}
+/* أقرب صورة موديل للطقم: نفس الطبقة (جاكت/فيست)، نفس النظارة، وأقرب لون جزمة */
+function pickVariant(o){const vs=variants();if(!vs.length)return null;const wantL=o.la?(o.la.category==='vest'?'vest':'jacket'):'none';
+  const score=v=>(v.layer===wantL?0:wantL!=='none'&&v.layer!=='none'?40:v.layer==='none'?60:200)+(v.glasses===GLASS?0:25)+(v.shoe&&o.so?Math.min(60,dE(v.shoe,o.so.color)):30);
+  return vs.sort((a,b)=>score(a)-score(b))[0]}
 
 
 const LOC={pick:{}};
@@ -714,11 +731,11 @@ function renderStage(miss){
   renderTry();
   if(TRY&&TRY.key===current.key+GLASS){st.append(h('div',{class:'tryres'},h('img',{src:srcOf(TRY.image),alt:'إنت لابس طقم النهارده'}),h('div',{class:'row'},h('button',{class:'sm',onclick:()=>{TRY=null;renderStage()}},'اعرض القطع'),h('button',{class:'sm',onclick:()=>tryOn(true)},'اعملها تاني'))));return}
   const v=pickVariant(current);
-  if(v){const box=h('div',{class:'tryres'},h('span',{class:'muted'},h('span',{class:'spin'}),' بيلبّسك...'));st.append(box);const myKey=current.key+GLASS;
-    modelAssets(v).then(({img,seg})=>{if(!current||current.key+GLASS!==myKey)return;const cv=renderModel(img,seg,{shirt:sh.color,pants:pa.color,shoes:so.color,belt:be?.color||null,layer:la?.color||null});
+  if(v){const keepShoes=v.shoe&&dE(v.shoe,so.color)<20;const box=h('div',{class:'tryres'},h('span',{class:'muted'},h('span',{class:'spin'}),' بيلبّسك...'));st.append(box);const myKey=current.key+GLASS;
+    modelAssets(v).then(({img,seg})=>{if(!current||current.key+GLASS!==myKey)return;const cv=renderModel(img,seg,{shirt:sh.color,pants:pa.color,shoes:keepShoes?null:so.color,belt:be?.color||null,layer:la?.color||null});
       cv.style.cssText='max-width:100%;max-height:640px;width:auto;height:auto;border-radius:18px;box-shadow:var(--shadow)';cv.setAttribute('role','img');cv.setAttribute('aria-label','إنت لابس طقم النهارده');
       const strip=h('div',{class:'row',style:'justify-content:center'},...[la,sh,pa,be,so].filter(Boolean).map(x=>h('img',{src:src(x),alt:x.desc||CATS[x.category],title:x.desc||'',style:'width:54px;height:54px;object-fit:contain;border-radius:10px;background:var(--soft)'})));
-      box.replaceChildren(...[cv,strip,(GLASS!=='none'&&v!==GLASS&&!current.la)?h('small',{class:'muted'},'مفيش صورة موديل بالنظارة دي، ارفعها من «صوري».'):null].filter(Boolean))}).catch(()=>{box.textContent='ماعرفتش أحمّل صورة الموديل.'});
+      box.replaceChildren(...[cv,strip,(GLASS!=='none'&&v.glasses!==GLASS)?h('small',{class:'muted'},'مفيش صورة موديل بالنظارة دي، ارفعها من «صوري».'):null].filter(Boolean))}).catch(()=>{box.textContent='ماعرفتش أحمّل صورة الموديل.'});
     return}
   look.append(la?h('div',{class:'pair'},fig(la,CATS[la.category]),fig(sh,'قميص تحته')):fig(sh,CATS.shirt),fig(pa,CATS.pants),be?fig(be,CATS.belt):null,fig(so,CATS.shoes));st.append(look);
 }

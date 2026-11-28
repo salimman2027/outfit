@@ -196,10 +196,16 @@ app.MapPut("/api/profile", async (HttpContext ctx, ProfileReq b) =>
         if (old != null) { try { cur = JsonSerializer.Deserialize<Dictionary<string, Dictionary<string, string>>>(old) ?? new(); } catch { } }
         foreach (var (v, part) in b.Model)
         {
-            if (v is not ("plain" or "eye" or "sun" or "jacket" or "vest")) continue;
+            if (!Regex.IsMatch(v, "^[a-z0-9]{1,16}$")) continue;
             if (part == null) { cur.Remove(v); continue; }
+            if (cur.Count >= 16 && !cur.ContainsKey(v)) continue;
             if (part.TryGetValue("base", out var bs) && part.TryGetValue("label", out var lb) && await Own(bs) && await Own(lb))
-                cur[v] = new() { ["base"] = bs, ["label"] = lb };
+            {
+                var g = part.TryGetValue("glasses", out var gv) && gv is "eye" or "sun" ? gv : "none";
+                var ly = part.TryGetValue("layer", out var lv) && lv is "jacket" or "vest" ? lv : "none";
+                var sh = part.TryGetValue("shoe", out var sv) && App.IsHex(sv) ? sv : "";
+                cur[v] = new() { ["base"] = bs, ["label"] = lb, ["glasses"] = g!, ["layer"] = ly!, ["shoe"] = sh! };
+            }
         }
         await Db.Cmd(c, "UPDATE dl_users SET model_json=@x WHERE id=@u", ("@x", JsonSerializer.Serialize(cur)), ("@u", uid)).ExecuteNonQueryAsync();
     }
