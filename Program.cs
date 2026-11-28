@@ -723,7 +723,11 @@ static class App
     {
         var t = TokenOf(ctx); if (t == null) return null;
         await using var c = await Db.Open();
-        return await Db.Cmd(c, "SELECT user_id FROM dl_sessions WHERE token=@t AND (expires IS NULL OR expires > SYSUTCDATETIME())", ("@t", t)).ExecuteScalarAsync() as string;
+        var uid = await Db.Cmd(c, "SELECT user_id FROM dl_sessions WHERE token=@t AND (expires IS NULL OR expires > SYSUTCDATETIME())", ("@t", t)).ExecuteScalarAsync() as string;
+        // «تذكرني»: طول ما انت بتستخدم التطبيق، الجلسة بتتمد 90 يوم من آخر استخدام
+        if (uid != null)
+            await Db.Cmd(c, "UPDATE dl_sessions SET expires=DATEADD(day,90,SYSUTCDATETIME()) WHERE token=@t AND expires < DATEADD(day,80,SYSUTCDATETIME()) AND DATEDIFF(day,created,expires) >= 30", ("@t", t)).ExecuteNonQueryAsync();
+        return uid;
     }
     public static async Task<string> RequireUser(HttpContext ctx) => await UserOf(ctx) ?? throw new ApiError(401, "لازم تسجل دخول.");
     public static async Task<bool> IsAdmin(string uid)
