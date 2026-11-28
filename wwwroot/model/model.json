@@ -1,0 +1,66 @@
+[
+ {
+  "id": "black",
+  "base": "/model/black.jpg",
+  "label": "/model/black.png",
+  "glasses": "none",
+  "layer": "none",
+  "shoe": "#222221"
+ },
+ {
+  "id": "camel",
+  "base": "/model/camel.jpg",
+  "label": "/model/camel.png",
+  "glasses": "none",
+  "layer": "none",
+  "shoe": "#844f30"
+ },
+ {
+  "id": "brown",
+  "base": "/model/brown.jpg",
+  "label": "/model/brown.png",
+  "glasses": "none",
+  "layer": "none",
+  "shoe": "#4e322a"
+ },
+ {
+  "id": "white",
+  "base": "/model/white.jpg",
+  "label": "/model/white.png",
+  "glasses": "none",
+  "layer": "none",
+  "shoe": "#f3f3f1"
+ },
+ {
+  "id": "eye",
+  "base": "/model/eye.jpg",
+  "label": "/model/eye.png",
+  "glasses": "eye",
+  "layer": "none",
+  "shoe": "#50342b"
+ },
+ {
+  "id": "sun",
+  "base": "/model/sun.jpg",
+  "label": "/model/sun.png",
+  "glasses": "sun",
+  "layer": "none",
+  "shoe": "#50342a"
+ },
+ {
+  "id": "jacket",
+  "base": "/model/jacket.jpg",
+  "label": "/model/jacket.png",
+  "glasses": "none",
+  "layer": "jacket",
+  "shoe": "#5d3b2e"
+ },
+ {
+  "id": "vest",
+  "base": "/model/vest.jpg",
+  "label": "/model/vest.png",
+  "glasses": "none",
+  "layer": "vest",
+  "shoe": "#5e3d2f"
+ }
+]

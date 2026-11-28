@@ -492,7 +492,7 @@ const segBtns=(obj,key,names)=>h('span',{class:'seg'},...Object.entries(names).m
 const tagText=v=>[GL_NAMES[v.glasses],LY_NAMES[v.layer]].join(' · ');
 function renderModelSlots(){
   const tiles=[];
-  for(const v of variants())if(!MDEL.has(v.id))tiles.push(h('div',{class:'slot'},h('label',{style:'aspect-ratio:3/4'},h('img',{src:srcOf(v.base),alt:''})),
+  for(const v of own())if(!MDEL.has(v.id))tiles.push(h('div',{class:'slot'},h('label',{style:'aspect-ratio:3/4'},h('img',{src:srcOf(v.base),alt:''})),
     h('small',{},tagText(v)),v.shoe?h('small',{},dot(v.shoe),'جزمة '+cname(v.shoe)):null,h('button',{class:'sm danger',type:'button',onclick:()=>{MDEL.add(v.id);renderModelSlots()}},'شيل')));
   MPEND.forEach((p,k)=>{const prev=renderModel(p.img,p.seg,{shirt:'#c8553d',pants:'#1f2d4d',layer:'#b8864f'});prev.style.cssText='position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:var(--soft)';
     tiles.push(h('div',{class:'slot'},h('label',{style:'aspect-ratio:3/4'},prev),h('small',{},tagText(p)+' (جديدة)'),p.seg.shoe?h('small',{},dot(p.seg.shoe),'جزمة '+cname(p.seg.shoe)):null,h('button',{class:'sm',type:'button',onclick:()=>{MPEND.splice(k,1);renderModelSlots()}},'شيل')))});
@@ -505,7 +505,7 @@ function renderModelSlots(){
   $('modelSlots').replaceChildren(...tiles,h('div',{class:'slot',style:'grid-column:1/-1;text-align:start'},
     h('div',{class:'row'},segBtns(MNEW,'glasses',GL_NAMES),segBtns(MNEW,'layer',LY_NAMES)),
     h('label',{style:'aspect-ratio:auto;min-height:60px;flex-direction:row;gap:8px'},inp,'+ ضيف صورة موديل بالاختيارات دي'),
-    h('small',{class:'muted'},'لون الجزمة بيتعرف لوحده. لو عندك صورة لكل جزمة، السيستم بيختار الصورة اللي جزمتها زي جزمة الطقم.')));
+    h('small',{class:'muted'},(own().length?'':'دلوقتي بيستخدم الموديل الجاهز. ')+'لون الجزمة بيتعرف لوحده. لو عندك صورة لكل جزمة، السيستم بيختار الصورة اللي جزمتها زي جزمة الطقم.')));
 }
 $('modelBox').addEventListener('toggle',renderModelSlots);
 $('onbSave').onclick=async()=>{
@@ -641,11 +641,14 @@ function renderModel(img,seg,colors){
 }
 
 const GL_NAMES={none:'من غير نظارة',eye:'نظارة نظر',sun:'نظارة شمس'},LY_NAMES={none:'قميص بس',jacket:'بجاكت',vest:'بفيست'};
-const vmeta=(id,m)=>({id,base:m.base,label:m.label,glasses:m.glasses||(['eye','sun'].includes(id)?id:'none'),layer:m.layer||(['jacket','vest'].includes(id)?id:'none'),shoe:m.shoe||''});
-const variants=()=>Object.entries(PROFILE.model||{}).map(([k,m])=>vmeta(k,m));
+const vmeta=(id,m)=>({id,base:m.base,label:m.label,baseUrl:srcOf(m.base),labelUrl:srcOf(m.label),glasses:m.glasses||(['eye','sun'].includes(id)?id:'none'),layer:m.layer||(['jacket','vest'].includes(id)?id:'none'),shoe:m.shoe||''});
+const own=()=>Object.entries(PROFILE.model||{}).map(([k,m])=>vmeta(k,m));
+/* الموديل الجاهز (لأي حد معندوش صور خاصة بيه) */
+let DEFMODEL=[];fetch('/model/model.json').then(r=>r.ok?r.json():[]).then(j=>{DEFMODEL=(j||[]).map(m=>({...m,baseUrl:m.base,labelUrl:m.label}));if(current)renderStage()}).catch(()=>{});
+const variants=()=>{const o=own();return o.length?o:DEFMODEL};
 const MCACHE={};
-async function modelAssets(m){if(!m)return null;const k=m.base+m.label;
-  return MCACHE[k]??=(async()=>{const [img,lab]=await Promise.all([loadUrl(srcOf(m.base)),loadUrl(srcOf(m.label))]);return {img,seg:labelsFromImage(lab)}})()}
+async function modelAssets(m){if(!m)return null;const k=m.baseUrl+m.labelUrl;
+  return MCACHE[k]??=(async()=>{const [img,lab]=await Promise.all([loadUrl(m.baseUrl),loadUrl(m.labelUrl)]);return {img,seg:labelsFromImage(lab)}})()}
 const loadUrl=u=>new Promise((ok,no)=>{const i=new Image();i.onload=()=>ok(i);i.onerror=no;i.src=u});
 /* أقرب صورة موديل للطقم: نفس الطبقة (جاكت/فيست)، نفس النظارة، وأقرب لون جزمة */
 function pickVariant(o){const vs=variants();if(!vs.length)return null;const wantL=o.la?(o.la.category==='vest'?'vest':'jacket'):'none';
@@ -731,7 +734,7 @@ function renderStage(miss){
   renderTry();
   if(TRY&&TRY.key===current.key+GLASS){st.append(h('div',{class:'tryres'},h('img',{src:srcOf(TRY.image),alt:'إنت لابس طقم النهارده'}),h('div',{class:'row'},h('button',{class:'sm',onclick:()=>{TRY=null;renderStage()}},'اعرض القطع'),h('button',{class:'sm',onclick:()=>tryOn(true)},'اعملها تاني'))));return}
   const v=pickVariant(current);
-  if(v){const keepShoes=v.shoe&&dE(v.shoe,so.color)<20;const box=h('div',{class:'tryres'},h('span',{class:'muted'},h('span',{class:'spin'}),' بيلبّسك...'));st.append(box);const myKey=current.key+GLASS;
+  if(v){const keepShoes=v.shoe&&dE(v.shoe,so.color)<35;const box=h('div',{class:'tryres'},h('span',{class:'muted'},h('span',{class:'spin'}),' بيلبّسك...'));st.append(box);const myKey=current.key+GLASS;
     modelAssets(v).then(({img,seg})=>{if(!current||current.key+GLASS!==myKey)return;const cv=renderModel(img,seg,{shirt:sh.color,pants:pa.color,shoes:keepShoes?null:so.color,belt:be?.color||null,layer:la?.color||null});
       cv.style.cssText='max-width:100%;max-height:640px;width:auto;height:auto;border-radius:18px;box-shadow:var(--shadow)';cv.setAttribute('role','img');cv.setAttribute('aria-label','إنت لابس طقم النهارده');
       const strip=h('div',{class:'row',style:'justify-content:center'},...[la,sh,pa,be,so].filter(Boolean).map(x=>h('img',{src:src(x),alt:x.desc||CATS[x.category],title:x.desc||'',style:'width:54px;height:54px;object-fit:contain;border-radius:10px;background:var(--soft)'})));
