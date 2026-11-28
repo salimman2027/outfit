@@ -182,7 +182,7 @@ app.MapPut("/api/profile", async (HttpContext ctx, ProfileReq b) =>
     return Results.Json(await Db.Profile(c, uid));
 });
 
-// ---------- لبس جاهز (صور مازاراتي في wwwroot/seed) ----------
+// ---------- لبسي الجاهز (صور في wwwroot/seed) ----------
 app.MapPost("/api/seed", async (HttpContext ctx) =>
 {
     var uid = await App.RequireUser(ctx);
@@ -196,16 +196,15 @@ app.MapPost("/api/seed", async (HttpContext ctx) =>
         await Db.Cmd(c, "INSERT INTO dl_images(id,user_id,[file],created) VALUES(@i,@u,@f,SYSUTCDATETIME())", ("@i", id), ("@u", uid), ("@f", file)).ExecuteNonQueryAsync();
         return id;
     }
-    string? source = null; int added = 0, skipped = 0;
+    int added = 0, skipped = 0;
     foreach (var s in Seed.Items)
     {
         // لو عندك قطعة بنفس النوع ونفس الوصف، مانكررهاش
         if (await Db.Cmd(c, "SELECT TOP 1 1 FROM dl_items WHERE user_id=@u AND category=@c AND descr=@d", ("@u", uid), ("@c", s.Cat), ("@d", s.Desc)).ExecuteScalarAsync() != null)
         { skipped++; continue; }
-        source ??= await CopyImage("mazarati.jpg");
         var img = await CopyImage(s.File);
         await Db.Cmd(c, "INSERT INTO dl_items(id,user_id,kind,category,color,pattern,descr,image,source,added) VALUES(@i,@u,'item',@c,@co,@p,@d,@im,@s,@a)",
-            ("@i", App.NewId()), ("@u", uid), ("@c", s.Cat), ("@co", s.Color), ("@p", s.Pattern), ("@d", s.Desc), ("@im", img), ("@s", source), ("@a", App.Today())).ExecuteNonQueryAsync();
+            ("@i", App.NewId()), ("@u", uid), ("@c", s.Cat), ("@co", s.Color), ("@p", s.Pattern), ("@d", s.Desc), ("@im", img), ("@s", null), ("@a", App.Today())).ExecuteNonQueryAsync();
         added++;
     }
     return Results.Json(new { added, skipped });
@@ -337,7 +336,7 @@ app.MapPost("/api/advice", async (HttpContext ctx, AdviceReq b) =>
     var inv = App.Cut(b.Inventory, 6000); var liked = App.Cut(b.Liked, 3000);
     var prompt = $"You are a men's personal stylist. Here is the user's wardrobe:\n{(inv == "" ? "(فاضي)" : inv)}\n\nItems they liked in photos but don't own:\n{(liked == "" ? "(مفيش)" : liked)}\n\n" +
         "Recommend the 4 most valuable pieces to buy next: fill real gaps, add variety (avoid near-duplicates of what they own), and combine with many existing pieces. " +
-        "Allowed categories: shirt, jacket, vest, pants, shoes. Reply ONLY JSON: {\"items\":[{\"category\":\"shirt|jacket|vest|pants|shoes\",\"color_name\":\"اسم اللون بالعربي\",\"title\":\"اسم القطعة بالعامية المصرية\",\"why\":\"سبب في جملة قصيرة بالعامية المصرية\"}]}";
+        "Allowed categories: shirt, jacket, vest, pants, shoes, belt. Reply ONLY JSON: {\"items\":[{\"category\":\"shirt|jacket|vest|pants|shoes|belt\",\"color_name\":\"اسم اللون بالعربي\",\"title\":\"اسم القطعة بالعامية المصرية\",\"why\":\"سبب في جملة قصيرة بالعامية المصرية\"}]}";
     var res = await Claude.Ask(new object[] { new { type = "text", text = prompt } }, 1200);
     var outList = new List<object>();
     if (res is JsonElement e && e.TryGetProperty("items", out var arr) && arr.ValueKind == JsonValueKind.Array)
@@ -391,16 +390,22 @@ static class Seed
 {
     public static readonly SeedItem[] Items =
     {
-        new("shirt_blue.jpg", "shirt", "#b4bfe6", "striped", "قميص لبني مقلم"),
-        new("pants_olive.jpg", "pants", "#6f7653", "solid", "بنطلون زيتي"),
-        new("shoes_brown.jpg", "shoes", "#9a5a2e", "solid", "جزمة جلد بني"),
-        new("sweater_camel.jpg", "jacket", "#dca16a", "textured", "كنزة جملي"),
-        new("sweater_grey.jpg", "jacket", "#a09c9d", "textured", "كنزة رمادي رقبة V"),
-        new("pants_black.jpg", "pants", "#201c1c", "solid", "بنطلون أسود"),
-        new("shoes_black.jpg", "shoes", "#1a1a1a", "solid", "جزمة جلد سودا"),
-        new("sweater_navy.jpg", "jacket", "#2e3c58", "textured", "كنزة كحلي بسوستة"),
-        new("pants_grey.jpg", "pants", "#7a7a7c", "solid", "بنطلون رمادي"),
+        new("pants_beige.jpg", "pants", "#d6c4a3", "solid", "بنطلون بيج"),
+        new("pants_lightgrey.jpg", "pants", "#bdbdbd", "solid", "بنطلون رمادي فاتح"),
+        new("pants_black.jpg", "pants", "#1e1e1e", "solid", "بنطلون أسود"),
+        new("pants_olive.jpg", "pants", "#5f6b3e", "solid", "بنطلون أخضر زيتوني"),
+        new("shirt_black.jpg", "shirt", "#1b1b1b", "solid", "قميص أسود"),
+        new("shirt_white.jpg", "shirt", "#f6f6f4", "solid", "قميص أبيض"),
+        new("shirt_yellow.jpg", "shirt", "#e8c547", "solid", "قميص أصفر"),
+        new("shirt_red.jpg", "shirt", "#b3262e", "solid", "قميص أحمر"),
+        new("shoes_black.jpg", "shoes", "#181818", "solid", "جزمة سودا"),
+        new("shoes_white.jpg", "shoes", "#f3f3f1", "solid", "جزمة بيضا"),
+        new("shoes_camel.jpg", "shoes", "#c19a6b", "solid", "جزمة جملي"),
+        new("shoes_brown.jpg", "shoes", "#6b4226", "solid", "جزمة بني"),
+        new("belt_black.jpg", "belt", "#171717", "solid", "حزام أسود"),
+        new("belt_brown.jpg", "belt", "#6b4226", "solid", "حزام بني"),
     };
+
 }
 
 class ApiError : Exception { public int Status { get; } public ApiError(int s, string m) : base(m) { Status = s; } }
@@ -435,7 +440,7 @@ static class App
     public static int Daily = 40;
     public static bool AllowSignup = true, Mock;
     public const int MaxImg = 15 * 1024 * 1024;
-    public static readonly HashSet<string> Cats = new() { "shirt", "jacket", "vest", "pants", "shoes" };
+    public static readonly HashSet<string> Cats = new() { "shirt", "jacket", "vest", "pants", "shoes", "belt" };
     public static readonly HashSet<string> Patterns = new() { "solid", "striped", "checked", "printed", "textured", "" };
     public static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(90) };
     static readonly ConcurrentDictionary<string, Queue<DateTime>> hits = new();
@@ -610,7 +615,8 @@ static class Claude
 - vest: sleeveless vests / gilets
 - pants: trousers, jeans, chinos, shorts
 - shoes: ONE box covering both shoes of the same person
-Return ONLY JSON, no prose: {""items"":[{""category"":""shirt|jacket|vest|pants|shoes"",""person"":1,""box"":[x1,y1,x2,y2],""color_hex"":""#rrggbb"",""pattern"":""solid|striped|checked|printed|textured"",""desc"":""وصف قصير بالعامية المصرية، مثلاً: قميص لبني مقلم""}]}
+- belt: belts (box the visible belt)
+Return ONLY JSON, no prose: {""items"":[{""category"":""shirt|jacket|vest|pants|shoes|belt"",""person"":1,""box"":[x1,y1,x2,y2],""color_hex"":""#rrggbb"",""pattern"":""solid|striped|checked|printed|textured"",""desc"":""وصف قصير بالعامية المصرية، مثلاً: قميص لبني مقلم""}]}
 box = tight box in normalized 0-1000 coordinates (x across width, y down height). person numbered left to right. color_hex = the garment's main color.";
 
     public const string MockPieces = @"[

@@ -219,7 +219,7 @@ label.drop input{position:absolute;opacity:0;width:1px;height:1px}
       <label>ضيف قطعة لوحدها<input type="file" id="oneFile" accept="image/*"></label>
       <label>نوعها<select id="oneCat"></select></label>
       <button class="primary" id="oneSave">ضيف</button>
-      <button id="seedBtn">ضيف لبس مازاراتي (9 قطع)</button>
+      <button id="seedBtn">ضيف لبسي الجاهز (14 قطعة)</button>
     </div>
     <div class="chips" id="chips"></div>
     <div class="grid" id="grid"></div>
@@ -246,10 +246,10 @@ label.drop input{position:absolute;opacity:0;width:1px;height:1px}
 
 <script>
 {
-const CATS={shirt:'قميص',jacket:'جاكت / كنزة',vest:'فيست',pants:'بنطلون',shoes:'جزمة'};
-const CC={shirt:'#3f7fe0',jacket:'#c27a1a',vest:'#9b4fc9',pants:'#2f9a60',shoes:'#d0313f'};
-const PAL={'أبيض':'#f4f4f2','أوف وايت':'#ebe2cf','أسود':'#151515','رمادي فاتح':'#bdbdbd','رمادي':'#7a7a7a','رمادي غامق':'#454545','كحلي':'#1f2d4d','أزرق':'#2f5fb3','أزرق فاتح':'#a9c4ec','سماوي':'#6fc0e0','بيج':'#d8c3a0','جملي':'#b8864f','بني':'#6b4226','بني غامق':'#3d2717','زيتي':'#5b6b47','أخضر':'#2f8a4c','نبيتي':'#6e1f2b','أحمر':'#c0392b','وردي':'#e8a5b8','بنفسجي':'#6c3fa0','بنفسجي فاتح':'#b9a3d9','خردلي':'#c9a227','برتقالي':'#d9762b'};
-const CAND={shirt:['أبيض','أزرق فاتح','بنفسجي فاتح','وردي','زيتي','أسود','رمادي فاتح','سماوي'],pants:['كحلي','بيج','رمادي','أسود','زيتي','بني'],shoes:['بني','أسود','أبيض','جملي'],jacket:['كحلي','رمادي','جملي','أسود','زيتي','نبيتي'],vest:['رمادي','كحلي','بيج']};
+const CATS={shirt:'قميص',jacket:'جاكت / كنزة',vest:'فيست',pants:'بنطلون',shoes:'جزمة',belt:'حزام'};
+const CC={shirt:'#3f7fe0',jacket:'#c27a1a',vest:'#9b4fc9',pants:'#2f9a60',shoes:'#d0313f',belt:'#6b4226'};
+const PAL={'أبيض':'#f4f4f2','أوف وايت':'#ebe2cf','أسود':'#151515','رمادي فاتح':'#bdbdbd','رمادي':'#7a7a7a','رمادي غامق':'#454545','كحلي':'#1f2d4d','أزرق':'#2f5fb3','أزرق فاتح':'#a9c4ec','سماوي':'#6fc0e0','بيج':'#d8c3a0','جملي':'#b8864f','بني':'#6b4226','بني غامق':'#3d2717','زيتي':'#5b6b47','أخضر':'#2f8a4c','نبيتي':'#6e1f2b','أحمر':'#c0392b','وردي':'#e8a5b8','بنفسجي':'#6c3fa0','بنفسجي فاتح':'#b9a3d9','أصفر':'#e8c547','خردلي':'#c9a227','برتقالي':'#d9762b'};
+const CAND={shirt:['أبيض','أزرق فاتح','بنفسجي فاتح','وردي','زيتي','أسود','رمادي فاتح','سماوي'],pants:['كحلي','بيج','رمادي','أسود','زيتي','بني'],shoes:['بني','أسود','أبيض','جملي'],jacket:['كحلي','رمادي','جملي','أسود','زيتي','نبيتي'],vest:['رمادي','كحلي','بيج'],belt:['أسود','بني']};
 const $=id=>document.getElementById(id);
 function h(tag,props,...kids){const e=document.createElement(tag);for(const k in props||{}){const v=props[k];if(v==null)continue;if(k==='style')e.style.cssText=v;else if(k.startsWith('on'))e.addEventListener(k.slice(2),v);else if(k in e)e[k]=v;else e.setAttribute(k,v)}for(const c of kids.flat())if(c!=null&&c!==false)e.append(c.nodeType?c:String(c));return e}
 const safeImg=s=>typeof s==='string'&&s.startsWith('data:image/')?s:'';
@@ -381,6 +381,7 @@ function suggest(){
   else if(t<20){layer=Math.random()<.5?'vest':'jacket';why=`الجو لطيف (${t}°)، طبقة خفيفة تكفي.`}
   else why=`الجو دافي (${t}°)، قميص بس.`;
   if(layer&&!by[layer]?.length)layer=by.jacket?.length?'jacket':by.vest?.length?'vest':null;
+  if(!isNaN(t)&&t<20&&!layer)why+=' بس معندكش جاكت ولا فيست في الدولاب، شوف «ناقصني إيه».';
   const rec=recentWorn(+$('avoid').value),isRec=x=>x&&rec.some(r=>r.id===x.id||lookalike(r,x));
   let best=null;
   for(const sh of by.shirt)for(const pa of by.pants)for(const so of by.shoes)for(const la of layer?by[layer]:[null]){
@@ -388,6 +389,10 @@ function suggest(){
     const key=[sh,pa,so,la].map(x=>x?.id).join();if(key===lastKey)s-=3;
     s+=Math.random()*.8;if(!best||s>best.s)best={s,sh,pa,so,la,key};
   }
+  // الحزام على لون الجزمة: بني/جملي ← بني، أسود ← أسود، أبيض ← الأقرب للبنطلون
+  if(by.belt?.length){const so=best.so,light=hsv(so.color)[2]>.85&&hsv(so.color)[1]<.15;
+    best.be=[...by.belt].sort((a,b)=>dE(a.color,light?best.pa.color:so.color)-dE(b.color,light?best.pa.color:so.color))[0];
+    if(light&&hsv(best.pa.color)[2]>.6)best.be=[...by.belt].sort((a,b)=>dE(b.color,'#151515')-dE(a.color,'#151515'))[0]}
   lastKey=best.key;current=best;
   const reused=[best.sh,best.pa,best.so,best.la].filter(isRec).length;
   $('why').textContent=why+(reused?' (فيه قطعة شبه حاجة لبستها قريب؛ دولابك محتاج تنويع، شوف «ناقصني إيه»)':'');renderStage();
@@ -397,11 +402,11 @@ function renderStage(miss){
   const st=$('stage');st.replaceChildren();$('again').disabled=$('wear').disabled=!current;
   if(miss){st.append(h('div',{class:'empty'},h('b',{},'ناقص قطع'),'عشان أقترح محتاج على الأقل: '+miss.map(c=>CATS[c]).join('، ')+'.',h('br'),h('button',{class:'primary',style:'margin-top:12px',onclick:()=>show('split')},'حلّل صور')));return}
   if(!current){st.append(h('div',{class:'empty'},h('b',{},items.length?'جاهز':'الدولاب فاضي'),items.length?'دوس «اقترح عليّ» وأنا أختارلك من دولابك.':'ضيف لبسك الأول من «حلّل صور».'));return}
-  const {sh,pa,so,la}=current,look=h('div',{class:'look'});
-  look.append(la?h('div',{class:'pair'},fig(la,CATS[la.category]),fig(sh,'قميص تحته')):fig(sh,CATS.shirt),fig(pa,CATS.pants),fig(so,CATS.shoes));st.append(look);
+  const {sh,pa,so,la,be}=current,look=h('div',{class:'look'});
+  look.append(la?h('div',{class:'pair'},fig(la,CATS[la.category]),fig(sh,'قميص تحته')):fig(sh,CATS.shirt),fig(pa,CATS.pants),be?fig(be,CATS.belt):null,fig(so,CATS.shoes));st.append(look);
 }
 $('suggest').onclick=suggest;$('again').onclick=suggest;
-$('wear').onclick=async()=>{if(!current)return;worn[today()]=[current.sh,current.pa,current.so,current.la].filter(Boolean).map(x=>x.id);$('wear').disabled=true;
+$('wear').onclick=async()=>{if(!current)return;worn[today()]=[current.sh,current.pa,current.so,current.la,current.be].filter(Boolean).map(x=>x.id);$('wear').disabled=true;
   try{await putWorn();$('why').textContent='اتسجل. مش هقترح القطع دي ولا اللي شبهها الأيام الجاية.'}catch{$('why').textContent='ماعرفتش أسجل، جرّب تاني.';$('wear').disabled=false}};
 try{const t=localStorage.getItem('wardrobe-temp');if(t)$('temp').value=t}catch{}
 $('temp').onchange=()=>{try{localStorage.setItem('wardrobe-temp',$('temp').value)}catch{}};
@@ -433,7 +438,8 @@ const PROMPT=`You detect clothing in a photo. List every visible clothing piece 
 - vest: sleeveless vests / gilets
 - pants: trousers, jeans, chinos, shorts
 - shoes: ONE box covering both shoes of the same person
-Return ONLY JSON, no prose: {"items":[{"category":"shirt|jacket|vest|pants|shoes","person":1,"box":[x1,y1,x2,y2],"color_hex":"#rrggbb","pattern":"solid|striped|checked|printed|textured","desc":"وصف قصير بالعامية المصرية، مثلاً: قميص لبني مقلم"}]}
+- belt: belts (box the visible belt)
+Return ONLY JSON, no prose: {"items":[{"category":"shirt|jacket|vest|pants|shoes|belt","person":1,"box":[x1,y1,x2,y2],"color_hex":"#rrggbb","pattern":"solid|striped|checked|printed|textured","desc":"وصف قصير بالعامية المصرية، مثلاً: قميص لبني مقلم"}]}
 box = tight box in normalized 0-1000 coordinates (x across width, y down height). person numbered left to right. color_hex = the garment's main color.`;
 async function callVision(blob){return (await post('/api/analyze',blob)).items||[]}
 const showErr=e=>e?.message||'التحليل فشل.';
@@ -512,7 +518,7 @@ $('savePieces').onclick=async()=>{
 };
 
 /* ---------- closet ---------- */
-$('seedBtn').onclick=async()=>{const b=$('seedBtn');b.disabled=true;setStatus('بضيف لبس مازاراتي...');
+$('seedBtn').onclick=async()=>{const b=$('seedBtn');b.disabled=true;setStatus('بضيف لبسك...');
   try{const r=await post('/api/seed',{});await loadState();setStatus(r.added?`اتضاف ${r.added} قطعة لدولابك${r.skipped?`، و${r.skipped} كانوا عندك أصلاً`:''}.`:'اللبس ده كله عندك أصلاً.')}
   catch(e){setStatus(e.message||'ماعرفتش أضيفهم.')}b.disabled=false};
 let filter='all';
@@ -543,6 +549,7 @@ function shoppingList(){
     const cand={category:cat,color:PAL[name],pattern:''};
     if((by[cat]||[]).some(x=>dE(x.color,cand.color)<16))continue;
     const pick=c=>c===cat?[cand]:(by[c]||[]);let n=0;
+    if(cat==='belt'){n=(by.shoes||[]).filter(s=>dE(s.color,cand.color)<35).length;const empty=!(by.belt||[]).length;res.push({cat,name,hex:cand.color,n,empty,liked:false,score:n+(empty?6:0)});continue}
     const layers=cat==='jacket'||cat==='vest'?[cand]:[null,...(by.jacket||[]),...(by.vest||[])];
     for(const sh of pick('shirt'))for(const pa of pick('pants'))for(const so of pick('shoes'))for(const la of layers)if(lookScore(sh,pa,so,la)>=2.5)n++;
     const empty=!(by[cat]||[]).length,liked=wish.some(w=>w.category===cat&&dE(w.color,cand.color)<16);
@@ -554,7 +561,7 @@ function buyRow(hex,title,why,num){return h('li',{},h('div',{class:'swatch',styl
 function renderShop(){
   const ul=$('buy');ul.replaceChildren();
   if(!items.length){ul.append(h('li',{style:'grid-template-columns:1fr'},h('span',{class:'muted'},'ضيف لبسك الأول عشان أعرف ناقصك إيه.')))}
-  else for(const r of shoppingList())ul.append(buyRow(r.hex,`${CATS[r.cat].split(' /')[0]} ${r.name}`,[r.empty?`ماعندكش ${CATS[r.cat]} خالص`:'',r.n?`يتلبس مع ${r.n} تركيبة من لبسك`:'لسه مش هيركب على حاجة عندك',r.liked?'وعجبك في صورة قبل كده':''].filter(Boolean).join(' · '),r.n));
+  else for(const r of shoppingList())ul.append(buyRow(r.hex,`${CATS[r.cat].split(' /')[0]} ${r.name}`,[r.empty?`ماعندكش ${CATS[r.cat]} خالص`:'',r.cat==='belt'?(r.n?`يركب على ${r.n} جزمة عندك`:''):r.n?`يتلبس مع ${r.n} تركيبة من لبسك`:'لسه مش هيركب على حاجة عندك',r.liked?'وعجبك في صورة قبل كده':''].filter(Boolean).join(' · '),r.n));
   const w=$('wish');w.replaceChildren();
   if(!wish.length)w.append(h('p',{class:'empty',style:'grid-column:1/-1'},'لما تقول «مش عندي» على قطعة في التحليل، هتظهر هنا.'));
   for(const it of wish)w.append(card(it,[h('div',{class:'row',style:'margin-top:6px'},h('button',{class:'sm have',onclick:async e=>{e.currentTarget.disabled=true;try{const r=await api('/api/items/'+it.id,{method:'PATCH',body:JSON.stringify({kind:'item'})});wish=wish.filter(x=>x.id!==it.id);items.push(r);renderAll()}catch{e.currentTarget&&(e.currentTarget.disabled=false)}}},'اشتريتها'),delBtn(it,'شيلها'))]));
