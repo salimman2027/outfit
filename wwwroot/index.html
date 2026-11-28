@@ -117,6 +117,18 @@ label.drop input{position:absolute;opacity:0;width:1px;height:1px}
 .slot small{color:var(--muted);font-weight:400}
 .top{display:flex;justify-content:space-between;align-items:start;gap:12px}
 .who{font-size:13px;color:var(--muted);text-align:end}
+.maker{display:grid;grid-template-columns:minmax(0,1fr) 220px;gap:18px;background:var(--panel);border-radius:20px;padding:18px;margin-bottom:18px;box-shadow:var(--shadow)}
+.maker h2{margin:0 0 4px;font-size:20px}
+.maker .types{display:flex;gap:8px;flex-wrap:wrap}
+.maker .types button{min-height:40px;padding:4px 16px}
+.sw{display:grid;grid-template-columns:repeat(auto-fill,minmax(44px,1fr));gap:8px;margin:12px 0}
+.sw button{min-height:0;height:44px;padding:0;border-radius:12px;border:2px solid var(--line);position:relative}
+.sw button[aria-pressed=true]{outline:3px solid var(--accent);outline-offset:2px;background:inherit}
+.maker .prev{display:grid;gap:8px;align-content:start;text-align:center}
+.maker .prev canvas,.maker .prev .ph{width:100%;aspect-ratio:1;border-radius:16px;background:var(--soft)}
+.maker .prev .ph{display:grid;place-items:center;color:var(--muted);font-size:14px}
+.maker input[type=color]{width:56px;height:44px;padding:2px;border-radius:12px}
+@media(max-width:600px){.maker{grid-template-columns:minmax(0,1fr)}.maker .prev{order:-1;max-width:240px;margin:auto}}
 .note{font-size:13px;color:var(--muted);margin-top:24px}
 @media(max-width:760px){.today,.split,.shop{grid-template-columns:minmax(0,1fr)}.stage{min-height:300px}}
 @media(prefers-reduced-motion:no-preference){.look figure{animation:rise .45s ease both}.look figure:nth-child(2){animation-delay:.08s}.look figure:nth-child(3){animation-delay:.16s}@keyframes rise{from{opacity:0;transform:translateY(12px)}}}
@@ -215,6 +227,18 @@ label.drop input{position:absolute;opacity:0;width:1px;height:1px}
   </section>
 
   <section class="view" id="v-closet">
+    <div class="maker" id="maker">
+      <div>
+        <h2>قطعة جديدة من غير صورة</h2>
+        <p class="muted" style="margin:0 0 10px">اختار النوع واللون، والصورة بتطلع لوحدها.</p>
+        <div class="types" id="mkTypes" role="group" aria-label="النوع"></div>
+        <div class="sw" id="mkSw" role="group" aria-label="اللون"></div>
+        <div class="row"><label class="row" style="gap:8px;font-weight:600">لون تاني<input type="color" id="mkColor" value="#3b5b8c"></label>
+          <input id="mkName" aria-label="اسم القطعة" style="flex:1 1 180px"><button class="primary" id="mkSave">ضيف للدولاب</button></div>
+        <p class="status" id="mkStatus" aria-live="polite"></p>
+      </div>
+      <div class="prev"><div class="ph" id="mkPh">اختار لون</div><canvas id="mkCanvas" hidden></canvas><b id="mkLabel"></b></div>
+    </div>
     <div class="add">
       <label>ضيف قطعة لوحدها<input type="file" id="oneFile" accept="image/*"></label>
       <label>نوعها<select id="oneCat"></select></label>
@@ -543,6 +567,34 @@ $('savePieces').onclick=async()=>{
 };
 
 /* ---------- closet ---------- */
+/* قطعة جديدة من غير صورة: نوع + لون ← صورة واقعية من القالب */
+const MK={cat:'shirt',hex:null,named:true},MK_COLORS=['أبيض','أوف وايت','بيج','جملي','بني','بني غامق','أسود','رمادي غامق','رمادي','رمادي فاتح','كحلي','أزرق','أزرق فاتح','سماوي','بترولي','زيتي','أخضر','نبيتي','أحمر','وردي','بنفسجي','بنفسجي فاتح','أصفر','خردلي','برتقالي'];
+const typeName=c=>({shirt:'قميص',pants:'بنطلون',shoes:'جزمة',belt:'حزام'})[c];
+function mkRender(){
+  $('mkTypes').replaceChildren(...TPL_CATS.map(c=>h('button',{'aria-pressed':MK.cat===c,onclick:()=>{MK.cat=c;mkRender();mkPreview()}},typeName(c))));
+  $('mkSw').replaceChildren(...MK_COLORS.filter(n=>PAL[n]).map(n=>h('button',{title:n,'aria-label':n,'aria-pressed':MK.hex===PAL[n],style:'background:'+PAL[n],onclick:()=>{MK.hex=PAL[n];$('mkColor').value=PAL[n];mkRender();mkPreview()}})));
+}
+let mkTick=0;
+async function mkPreview(){
+  if(!MK.hex)return;const my=++mkTick,name=`${typeName(MK.cat)} ${cname(MK.hex)}`;
+  if(MK.named||!$('mkName').value.trim()){$('mkName').value=name;MK.named=true}
+  $('mkLabel').textContent=name;
+  try{const cv=await renderTemplate(MK.cat,MK.hex);if(my!==mkTick)return;const c=$('mkCanvas');c.width=cv.width;c.height=cv.height;c.getContext('2d').drawImage(cv,0,0);c.hidden=false;$('mkPh').hidden=true}
+  catch{$('mkPh').textContent='ماعرفتش أعمل الصورة.'}
+  const twin=items.find(x=>lookalike({category:MK.cat,color:MK.hex,pattern:''},x));
+  $('mkStatus').textContent=twin?`عندك «${twin.desc||cname(twin.color)}» شبهها جداً.`:'';
+}
+$('mkColor').oninput=e=>{MK.hex=e.target.value;mkRender();mkPreview()};
+$('mkName').oninput=()=>{MK.named=false};
+$('mkSave').onclick=async()=>{
+  if(!MK.hex){$('mkStatus').textContent='اختار لون الأول.';return}
+  const b=$('mkSave');b.disabled=true;$('mkStatus').textContent='بحفظ...';
+  try{const cv=await renderTemplate(MK.cat,MK.hex),image=await upload(await canvasBlob(cv));
+    await putDoc({kind:'item',category:MK.cat,color:MK.hex,pattern:'solid',desc:$('mkName').value.trim().slice(0,60)||`${typeName(MK.cat)} ${cname(MK.hex)}`,image});
+    $('mkStatus').textContent=`اتضاف «${$('mkName').value.trim()}».`;MK.hex=null;MK.named=true;$('mkName').value='';$('mkCanvas').hidden=true;$('mkPh').hidden=false;$('mkPh').textContent='اختار لون';$('mkLabel').textContent='';mkRender()}
+  catch(e){$('mkStatus').textContent=e.message||'ماعرفتش أحفظ، جرّب تاني.'}
+  b.disabled=false};
+mkRender();
 $('seedBtn').onclick=async()=>{const b=$('seedBtn');b.disabled=true;setStatus('بضيف لبسك...');
   try{const r=await post('/api/seed',{});await loadState();setStatus([r.added?`اتضاف ${r.added} قطعة`:'',r.refreshed?`اتحدثت صور ${r.refreshed} قطعة`:''].filter(Boolean).join('، ')+'.')}
   catch(e){setStatus(e.message||'ماعرفتش أضيفهم.')}b.disabled=false};
