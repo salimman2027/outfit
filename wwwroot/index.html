@@ -80,6 +80,9 @@ label.drop input{position:absolute;opacity:0;width:1px;height:1px}
 .pieces small,.muted{color:var(--muted);font-size:14px}
 .dup{display:flex;gap:6px;align-items:center;font-size:13px;color:var(--danger)}
 .dup img{width:34px;height:34px;object-fit:contain;border-radius:6px;background:var(--soft)}
+.laun{display:grid;gap:28px}@media(min-width:900px){.laun{grid-template-columns:1fr 1fr}}
+.washset{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}.washset label{display:grid;gap:4px;font-weight:600;font-size:14px}
+.tag{display:inline-block;font-size:12px;font-weight:700;padding:1px 10px;border-radius:999px;background:var(--soft);color:var(--ink)}
 .chips{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:16px}
 .chips button{min-height:40px;padding:4px 14px}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:14px}
@@ -238,6 +241,7 @@ label.drop input{position:absolute;opacity:0;width:1px;height:1px}
     <button role="tab" aria-selected="true" data-v="today">ألبس إيه النهارده</button>
     <button role="tab" aria-selected="false" data-v="split">حلّل صور</button>
     <button role="tab" aria-selected="false" data-v="closet">دولابي <span id="count"></span></button>
+    <button role="tab" aria-selected="false" data-v="laundry">سلة الغسيل <span id="lcount"></span></button>
     <button role="tab" aria-selected="false" data-v="shop">ناقصني إيه</button>
     <button role="tab" aria-selected="false" data-v="admin" id="adminTab" hidden>الإدارة</button>
   </nav>
@@ -339,6 +343,26 @@ label.drop input{position:absolute;opacity:0;width:1px;height:1px}
     <div class="grid" id="grid"></div>
   </section>
 
+  <section class="view" id="v-laundry">
+    <div class="laun">
+      <div>
+        <h2>في السلة</h2>
+        <p class="muted" style="margin-top:-6px">القطع دي مش هتطلع في الاقتراحات لحد ما تقول «اتغسلت».</p>
+        <div class="row" style="margin-bottom:12px"><button class="primary" id="washAll" disabled>اتغسل الكل</button></div>
+        <div class="grid" id="lgrid"></div>
+      </div>
+      <div>
+        <div class="panel" style="margin-bottom:18px">
+          <h2 style="margin-top:0">تدخل السلة بعد كام لبسة؟</h2>
+          <p class="muted" style="margin-top:-6px">لما تدوس «هلبسه» بعدّ لكل قطعة، ولما توصل للعدد ده تروح السلة لوحدها.</p>
+          <div class="washset" id="washSet"></div>
+        </div>
+        <h2>ضيف للسلة بإيدك</h2>
+        <div class="chips" id="lchips"></div>
+        <div class="grid" id="lclean"></div>
+      </div>
+    </div>
+  </section>
   <section class="view" id="v-shop">
     <div class="shop">
       <div>
@@ -419,7 +443,8 @@ const canvasBlob=(c,q=.9)=>new Promise(r=>c.toBlob(r,'image/jpeg',q));
 async function upload(blob){if(!blob)return null;return (await post('/api/images',blob)).id}
 async function putDoc(it){const saved=await post('/api/items',{kind:it.kind,category:it.category,color:it.color,pattern:it.pattern,desc:it.desc,image:it.image,source:it.source,loc:it.loc??LOC.pick[it._k||'mk']??PROFILE.curLoc??null,force:!!it.force});(saved.kind==='want'?wish:items).push(saved);renderAll();return saved}
 async function removeDoc(it){await api('/api/items/'+it.id,{method:'DELETE'});items=items.filter(i=>i.id!==it.id);wish=wish.filter(i=>i.id!==it.id);renderAll()}
-async function putWorn(){const d=today();await api('/api/worn',{method:'PUT',body:JSON.stringify({day:d,ids:worn[d]||[]})});renderAll()}
+async function putWorn(){const d=today();const r=await api('/api/worn',{method:'PUT',body:JSON.stringify({day:d,ids:worn[d]||[]})});mergeItems(r?.items);renderAll();return r||{}}
+function mergeItems(list){for(const n of list||[]){const i=items.findIndex(x=>x.id===n.id);if(i>=0)items[i]=n}}
 async function loadState(){
   setStatus('بفتح الدولاب...');
   try{const s=await api('/api/state');items=s.items||[];wish=s.wish||[];worn=s.worn||{};PROFILE=s.profile||{};LOC.pick={};$('adminTab').hidden=!s.isAdmin;$('who').textContent=s.email||'';$('logout').hidden=false;$('myPhotos').hidden=false;
@@ -688,7 +713,7 @@ let current=null,lastKey='';
 function recentWorn(days){const cut=Date.now()-days*864e5,ids=new Set();for(const d in worn)if(new Date(d).getTime()>cut)for(const id of worn[d]||[])ids.add(id);return items.filter(i=>ids.has(i.id))}
 function byCat(list){const by={};for(const it of list)(by[it.category]??=[]).push(it);return by}
 function suggest(){
-  const by=byCat(here(items)),miss=['shirt','pants','shoes'].filter(c=>!by[c]?.length);
+  const by=byCat(here(items).filter(i=>!i.dirty)),miss=['shirt','pants','shoes'].filter(c=>!by[c]?.length);
   if(miss.length){current=null;renderStage(miss);return}
   const t=parseFloat($('temp').value);let layer=null,why;
   if(isNaN(t))why='اكتب درجة الحرارة عشان أعرف محتاج طبقة ولا لأ.';
@@ -732,7 +757,7 @@ $('tryBtn').onclick=()=>tryOn(false);
 function renderStage(miss){
   $('tryBar').hidden=!current||!!miss;
   const st=$('stage');st.replaceChildren();$('again').disabled=$('wear').disabled=!current;
-  if(miss){st.append(h('div',{class:'empty'},h('b',{},'ناقص قطع'),'عشان أقترح محتاج على الأقل: '+miss.map(c=>CATS[c]).join('، ')+'.',h('br'),h('button',{class:'primary',style:'margin-top:12px',onclick:()=>show('split')},'حلّل صور')));return}
+  if(miss){st.append(h('div',{class:'empty'},h('b',{},'ناقص قطع'),'عشان أقترح محتاج على الأقل: '+miss.map(c=>CATS[c]).join('، ')+'.',miss.some(c=>here(items).some(i=>i.dirty&&i.category===c))?h('span',{},h('br'),'فيه منهم في سلة الغسيل؛ لو اتغسلوا قول «اتغسلت» من ',h('a',{href:'#',onclick:e=>{e.preventDefault();show('laundry')}},'سلة الغسيل'),'.'):null,h('br'),h('button',{class:'primary',style:'margin-top:12px',onclick:()=>show('split')},'حلّل صور')));return}
   if(!current){st.append(h('div',{class:'empty'},h('b',{},items.length?'جاهز':'الدولاب فاضي'),items.length?'دوس «اقترح عليّ» وأنا أختارلك من دولابك.':'ضيف لبسك الأول من «حلّل صور».'));return}
   const {sh,pa,so,la,be}=current,look=h('div',{class:'look'});
   renderTry();
@@ -748,7 +773,8 @@ function renderStage(miss){
 }
 $('suggest').onclick=suggest;$('again').onclick=suggest;
 $('wear').onclick=async()=>{if(!current)return;worn[today()]=[current.sh,current.pa,current.so,current.la,current.be].filter(Boolean).map(x=>x.id);$('wear').disabled=true;
-  try{await putWorn();$('why').textContent='اتسجل. مش هقترح القطع دي ولا اللي شبهها الأيام الجاية.'}catch{$('why').textContent='ماعرفتش أسجل، جرّب تاني.';$('wear').disabled=false}};
+  try{const r=await putWorn(),went=(r.toLaundry||[]).map(id=>items.find(i=>i.id===id)).filter(Boolean);
+    $('why').replaceChildren('اتسجل. مش هقترح القطع دي ولا اللي شبهها الأيام الجاية.',went.length?h('span',{},h('br'),'🧺 راحت سلة الغسيل: '+went.map(i=>i.desc||CATS[i.category]).join('، ')+'. ',h('a',{href:'#',onclick:e=>{e.preventDefault();show('laundry')}},'افتح السلة')):null)}catch{$('why').textContent='ماعرفتش أسجل، جرّب تاني.';$('wear').disabled=false}};
 try{const t=localStorage.getItem('wardrobe-temp');if(t)$('temp').value=t}catch{}
 $('temp').onchange=()=>{try{localStorage.setItem('wardrobe-temp',$('temp').value)}catch{}};
 
@@ -910,7 +936,26 @@ function renderCloset(){
   const lw=lastWorn(),g=$('grid');g.replaceChildren();const list=items.filter(i=>(filter==='all'||i.category===filter)&&(locFilter==='all'||(locFilter==='none'?!i.loc:i.loc===locFilter)));
   if(!list.length){g.append(h('p',{class:'empty',style:'grid-column:1/-1'},'مافيش قطع هنا لسه.'));return}
   for(const it of list){const twin=items.find(x=>x.id!==it.id&&(!x.loc||!it.loc||x.loc===it.loc)&&lookalike(it,x));
-    g.append(card(it,[h('small',{},lw[it.id]?'آخر لبسة: '+lw[it.id]:'ماتلبستش لسه'),twin?h('small',{style:'color:var(--danger)'},'شكلها مكررة مع قطعة تانية'):null,okSid(it.source)?h('a',{href:srcOf(it.source),target:'_blank',rel:'noopener',style:'font-size:14px;color:var(--navy)'},'الصورة الأصلية'):null,h('div',{class:'row',style:'margin-top:6px;gap:6px'},h('button',{class:'sm loctag',title:'غيّر المكان',onclick:()=>setLoc(it,it.loc==='home'?'res':'home')},it.loc?'📍 '+placeName(it.loc):'📍 حدد المكان'),delBtn(it))]))}
+    g.append(card(it,[it.dirty?h('span',{class:'tag'},'🧺 في الغسيل'):null,h('small',{},lw[it.id]?'آخر لبسة: '+lw[it.id]:'ماتلبستش لسه'),(washOf()[it.category]>0&&!it.dirty)?h('small',{},wearTxt(it)):null,twin?h('small',{style:'color:var(--danger)'},'شكلها مكررة مع قطعة تانية'):null,okSid(it.source)?h('a',{href:srcOf(it.source),target:'_blank',rel:'noopener',style:'font-size:14px;color:var(--navy)'},'الصورة الأصلية'):null,h('div',{class:'row',style:'margin-top:6px;gap:6px'},h('button',{class:'sm loctag',title:'غيّر المكان',onclick:()=>setLoc(it,it.loc==='home'?'res':'home')},it.loc?'📍 '+placeName(it.loc):'📍 حدد المكان'),delBtn(it))]))}
+}
+
+/* ---------- سلة الغسيل ---------- */
+const WASHD={shirt:1,pants:5,jacket:7,vest:5,shoes:0,belt:0};
+const washOf=()=>({...WASHD,...(PROFILE.wash||{})});
+function wearTxt(it){const lim=washOf()[it.category];return lim?`لبسته ${it.wears||0} من ${lim} قبل الغسيل`:'مابتدخلش الغسيل'}
+let lfilter='shirt';
+async function laundry(ids,dirty){if(!ids.length)return;try{const r=await post('/api/laundry',{ids,dirty});mergeItems(r.items);renderAll();setStatus(dirty?'اتحطت في سلة الغسيل.':'رجعت الدولاب نضيفة ✓')}catch(e){setStatus(e.message||'ماعرفتش، جرّب تاني.')}}
+$('washAll').onclick=()=>laundry(items.filter(i=>i.dirty).map(i=>i.id),false);
+function renderLaundry(){
+  const dirty=items.filter(i=>i.dirty),w=washOf();
+  $('lcount').textContent=dirty.length?`(${dirty.length})`:'';$('washAll').disabled=!dirty.length;
+  $('lgrid').replaceChildren(...(dirty.length?dirty.map(it=>card(it,[h('small',{},`اتلبست ${it.wears||0} مرة`),h('button',{class:'sm',style:'margin-top:6px',onclick:()=>laundry([it.id],false)},'اتغسلت ✓')])):[h('p',{class:'empty',style:'grid-column:1/-1'},'السلة فاضية.')]));
+  const opts=c=>[h('option',{value:0,selected:!w[c]},'مابتتغسلش'),...[1,2,3,4,5,6,7].map(n=>h('option',{value:n,selected:w[c]===n},n===1?'بعد كل لبسة':`بعد ${n} لبسات`))];
+  $('washSet').replaceChildren(...Object.keys(CATS).map(c=>h('label',{},CATS[c],h('select',{onchange:async e=>{try{PROFILE={...PROFILE,...await api('/api/profile',{method:'PUT',body:JSON.stringify({wash:{[c]:+e.target.value}})})};renderAll();setStatus('اتحفظ.')}catch(er){setStatus(er.message||'ماعرفتش أحفظ.')}}},...opts(c)))));
+  const clean=items.filter(i=>!i.dirty),cnt=byCat(clean);
+  $('lchips').replaceChildren(...Object.keys(CATS).map(c=>h('button',{'aria-pressed':lfilter===c,onclick:()=>{lfilter=c;renderLaundry()}},`${CATS[c]} ${cnt[c]?.length||0}`)));
+  const list=cnt[lfilter]||[];
+  $('lclean').replaceChildren(...(list.length?list.map(it=>card(it,[h('small',{},wearTxt(it)),h('button',{class:'sm',style:'margin-top:6px',onclick:()=>laundry([it.id],true)},'🧺 للغسيل')])):[h('p',{class:'empty',style:'grid-column:1/-1'},'مافيش قطع نضيفة هنا.')]));
 }
 
 /* ---------- shopping ---------- */
@@ -988,7 +1033,7 @@ async function admTest(id){const r=$('r_'+id);r.className='res muted';r.textCont
 /* ---------- tabs ---------- */
 function show(v){if(v==='admin')admLoad();for(const b of document.querySelectorAll('nav button'))b.setAttribute('aria-selected',b.dataset.v===v);for(const s of document.querySelectorAll('.view'))s.classList.toggle('on',s.id==='v-'+v)}
 for(const b of document.querySelectorAll('nav button'))b.onclick=()=>show(b.dataset.v);
-function renderAll(){renderPlaces();renderCloset();renderShop();if(current&&!items.some(i=>i.id===current.sh.id))current=null;renderStage()}
+function renderAll(){renderPlaces();renderCloset();renderLaundry();renderShop();if(current&&!items.some(i=>i.id===current.sh.id))current=null;renderStage()}
 renderSplit();initStore();
 if('serviceWorker' in navigator)navigator.serviceWorker.register('/sw.js').catch(()=>{});
 }

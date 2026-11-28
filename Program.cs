@@ -188,6 +188,13 @@ app.MapPut("/api/profile", async (HttpContext ctx, ProfileReq b) =>
     if (b.HomeName != null) await Db.Cmd(c, "UPDATE dl_users SET home_name=@x WHERE id=@u", ("@x", App.Cut(b.HomeName.Trim(), 40)), ("@u", uid)).ExecuteNonQueryAsync();
     if (b.ResName != null) await Db.Cmd(c, "UPDATE dl_users SET res_name=@x WHERE id=@u", ("@x", App.Cut(b.ResName.Trim(), 40)), ("@u", uid)).ExecuteNonQueryAsync();
     if (b.CurLoc is "home" or "res") await Db.Cmd(c, "UPDATE dl_users SET cur_loc=@x WHERE id=@u", ("@x", b.CurLoc), ("@u", uid)).ExecuteNonQueryAsync();
+    if (b.Wash != null)
+    {
+        var old = await Db.Cmd(c, "SELECT wash_json FROM dl_users WHERE id=@u", ("@u", uid)).ExecuteScalarAsync() as string;
+        var w = Db.Wash(old);
+        foreach (var (k, v) in b.Wash) if (w.ContainsKey(k) && v is >= 0 and <= 7) w[k] = v;
+        await Db.Cmd(c, "UPDATE dl_users SET wash_json=@x WHERE id=@u", ("@x", JsonSerializer.Serialize(w)), ("@u", uid)).ExecuteNonQueryAsync();
+    }
     if (b.Model != null)
     {
         // صور الموديل: plain / eye / sun / jacket / vest، كل واحدة = صورة + خريطة القطع
@@ -364,13 +371,49 @@ app.MapPut("/api/worn", async (HttpContext ctx, WornReq b) =>
 {
     var uid = await App.RequireUser(ctx);
     if (b.Day == null || !Regex.IsMatch(b.Day, @"^\d{4}-\d{2}-\d{2}$") || b.Ids == null) return Err(400, "بيانات غلط.");
-    var ids = JsonSerializer.Serialize(b.Ids.Where(App.IsId).Take(8).ToArray());
+    var list = b.Ids.Where(App.IsId).Distinct().Take(8).ToArray();
+    var ids = JsonSerializer.Serialize(list);
     await using var c = await Db.Open();
+    // اللبسة بتتحسب مرة واحدة في اليوم: اللي اتضاف النهارده +1، واللي اتشال -1
+    var before = Array.Empty<string>();
+    if (await Db.Cmd(c, "SELECT ids FROM dl_worn WHERE user_id=@u AND day=@d", ("@u", uid), ("@d", b.Day)).ExecuteScalarAsync() is string prev)
+        before = JsonSerializer.Deserialize<string[]>(prev) ?? before;
+    var wash = Db.Wash(await Db.Cmd(c, "SELECT wash_json FROM dl_users WHERE id=@u", ("@u", uid)).ExecuteScalarAsync() as string);
+    var toLaundry = new List<string>();
+    foreach (var id in list.Except(before))
+    {
+        var it = await Db.FindItem(c, id, uid); if (it == null) continue;
+        var limit = wash.TryGetValue(it.category, out var l) ? l : 0;
+        var dirty = limit > 0 && it.wears + 1 >= limit;
+        await Db.Cmd(c, "UPDATE dl_items SET wears=wears+1, dirty=CASE WHEN @dirty=1 THEN 1 ELSE dirty END WHERE id=@i AND user_id=@u",
+            ("@dirty", dirty), ("@i", id), ("@u", uid)).ExecuteNonQueryAsync();
+        if (dirty && !it.dirty) toLaundry.Add(id);
+    }
+    foreach (var id in before.Except(list).Where(App.IsId))
+        await Db.Cmd(c, "UPDATE dl_items SET wears=CASE WHEN wears>0 THEN wears-1 ELSE 0 END WHERE id=@i AND user_id=@u", ("@i", id), ("@u", uid)).ExecuteNonQueryAsync();
     await Db.Cmd(c, @"UPDATE dl_worn SET ids=@ids WHERE user_id=@u AND day=@d;
 IF @@ROWCOUNT=0 INSERT INTO dl_worn(user_id,day,ids) VALUES(@u,@d,@ids);
 DELETE FROM dl_worn WHERE user_id=@u AND day<@min;",
         ("@ids", ids), ("@u", uid), ("@d", b.Day), ("@min", DateTime.UtcNow.AddDays(-60).ToString("yyyy-MM-dd"))).ExecuteNonQueryAsync();
-    return Results.Json(new { ok = true });
+    var changed = new List<ItemOut>();
+    foreach (var id in list.Union(before).Where(App.IsId)) if (await Db.FindItem(c, id, uid) is ItemOut o) changed.Add(o);
+    return Results.Json(new { ok = true, items = changed, toLaundry });
+});
+
+// ---------- سلة الغسيل: dirty=true يحطها في السلة، dirty=false = اتغسلت (العداد يرجع صفر) ----------
+app.MapPost("/api/laundry", async (HttpContext ctx, LaundryReq b) =>
+{
+    var uid = await App.RequireUser(ctx);
+    if (b.Ids == null || b.Dirty == null) return Err(400, "بيانات غلط.");
+    await using var c = await Db.Open();
+    var changed = new List<ItemOut>();
+    foreach (var id in b.Ids.Where(App.IsId).Distinct().Take(200))
+    {
+        await Db.Cmd(c, b.Dirty.Value ? "UPDATE dl_items SET dirty=1 WHERE id=@i AND user_id=@u" : "UPDATE dl_items SET dirty=0, wears=0 WHERE id=@i AND user_id=@u",
+            ("@i", id), ("@u", uid)).ExecuteNonQueryAsync();
+        if (await Db.FindItem(c, id, uid) is ItemOut o) changed.Add(o);
+    }
+    return Results.Json(new { items = changed });
 });
 
 // ---------- الإدارة: إعدادات الذكاء الاصطناعي (أول حساب اتسجل = الأدمن) ----------
@@ -536,16 +579,17 @@ static IResult Err(int code, string msg) => Results.Json(new { error = msg }, st
 record AuthReq(string? Email, string? Password, bool? Remember);
 record ForgotReq(string? Email);
 record ResetReq(string? Token, string? Password);
-record ProfileReq(string? Face, string? Body, string? HomeName, string? ResName, string? CurLoc, Dictionary<string, Dictionary<string, string>?>? Model);
+record ProfileReq(string? Face, string? Body, string? HomeName, string? ResName, string? CurLoc, Dictionary<string, Dictionary<string, string>?>? Model, Dictionary<string, int>? Wash);
 record AdminReq(string? Provider, Dictionary<string, string?>? Models, Dictionary<string, string?>? Keys, int? Daily, bool? AllowSignup, string? ImageModel);
 record TestReq(string? Provider);
 record TryOnReq(List<string>? Ids, string? Glasses, bool? Fresh);
 record ItemReq(string? Kind, string? Category, string? Color, string? Pattern, string? Desc, string? Image, string? Source, string? Loc, bool? Force);
 record PatchReq(string? Kind, string? Category, string? Loc);
 record WornReq(string? Day, List<string>? Ids);
+record LaundryReq(List<string>? Ids, bool? Dirty);
 record AdviceReq(string? Inventory, string? Liked);
 // أسماء الحقول بالحروف الصغيرة عشان الـ JSON يطلع زي نسخة Node بالظبط
-record ItemOut(string id, string kind, string category, string color, string pattern, string desc, string? image, string? source, string added, string? loc);
+record ItemOut(string id, string kind, string category, string color, string pattern, string desc, string? image, string? source, string added, string? loc, int wears = 0, bool dirty = false);
 
 record SeedItem(string File, string Cat, string Color, string Pattern, string Desc);
 static class Seed
@@ -567,6 +611,13 @@ static class Seed
         new("shoes_brown.jpg", "shoes", "#6b4226", "solid", "جزمة بني"),
         new("belt_black.jpg", "belt", "#171717", "solid", "حزام أسود"),
         new("belt_brown.jpg", "belt", "#6b4226", "solid", "حزام بني"),
+        new("jacket_navy.jpg", "jacket", "#1f2a44", "solid", "جاكت كحلي"),
+        new("jacket_grey.jpg", "jacket", "#6f7378", "solid", "جاكت رمادي"),
+        new("jacket_camel.jpg", "jacket", "#a8875e", "solid", "جاكت جملي"),
+        new("jacket_black.jpg", "jacket", "#1c1c1c", "solid", "جاكت أسود"),
+        new("vest_navy.jpg", "vest", "#1f2a44", "solid", "فيست كحلي"),
+        new("vest_grey.jpg", "vest", "#6f7378", "solid", "فيست رمادي"),
+        new("vest_black.jpg", "vest", "#1c1c1c", "solid", "فيست أسود"),
     };
 
 }
@@ -891,7 +942,7 @@ static class Pw
 
 static class Db
 {
-    public const string ItemCols = "id, kind, category, color, pattern, descr, image, source, added, loc";
+    public const string ItemCols = "id, kind, category, color, pattern, descr, image, source, added, loc, wears, dirty";
 
     public static async Task<SqlConnection> Open() { var c = new SqlConnection(App.ConnStr); await c.OpenAsync(); return c; }
 
@@ -905,17 +956,26 @@ static class Db
     public static ItemOut ReadItem(SqlDataReader r)
     {
         string? S(int i) => r.IsDBNull(i) ? null : r.GetString(i);
-        return new ItemOut(r.GetString(0), S(1) ?? "item", S(2) ?? "shirt", S(3) ?? "#888888", S(4) ?? "", S(5) ?? "", S(6), S(7), S(8) ?? "", S(9));
+        return new ItemOut(r.GetString(0), S(1) ?? "item", S(2) ?? "shirt", S(3) ?? "#888888", S(4) ?? "", S(5) ?? "", S(6), S(7), S(8) ?? "", S(9), r.IsDBNull(10) ? 0 : r.GetInt32(10), !r.IsDBNull(11) && r.GetBoolean(11));
     }
 
     public static async Task<object> Profile(SqlConnection c, string uid)
     {
-        await using var r = await Cmd(c, "SELECT face_image, body_image, home_name, res_name, cur_loc, model_json FROM dl_users WHERE id=@u", ("@u", uid)).ExecuteReaderAsync();
+        await using var r = await Cmd(c, "SELECT face_image, body_image, home_name, res_name, cur_loc, model_json, wash_json FROM dl_users WHERE id=@u", ("@u", uid)).ExecuteReaderAsync();
         if (!await r.ReadAsync()) return new { };
         string? S(int i) => r.IsDBNull(i) ? null : r.GetString(i);
         Dictionary<string, Dictionary<string, string>>? model = null;
         if (S(5) is string mj) { try { model = JsonSerializer.Deserialize<Dictionary<string, Dictionary<string, string>>>(mj); } catch { } }
-        return new { face = S(0), body = S(1), homeName = S(2), resName = S(3), curLoc = S(4), model };
+        return new { face = S(0), body = S(1), homeName = S(2), resName = S(3), curLoc = S(4), model, wash = Wash(S(6)) };
+    }
+
+    // كل نوع يدخل سلة الغسيل بعد كام لبسة (0 = مابيتغسلش)
+    public static readonly Dictionary<string, int> WashDefaults = new() { ["shirt"] = 1, ["pants"] = 5, ["jacket"] = 7, ["vest"] = 5, ["shoes"] = 0, ["belt"] = 0 };
+    public static Dictionary<string, int> Wash(string? json)
+    {
+        var w = new Dictionary<string, int>(WashDefaults);
+        if (json != null) { try { foreach (var (k, v) in JsonSerializer.Deserialize<Dictionary<string, int>>(json) ?? new()) if (w.ContainsKey(k) && v is >= 0 and <= 7) w[k] = v; } catch { } }
+        return w;
     }
 
     public static async Task<ItemOut?> FindItem(SqlConnection c, string id, string uid)
@@ -966,6 +1026,9 @@ IF COL_LENGTH('dbo.dl_users','home_name') IS NULL ALTER TABLE dbo.dl_users ADD h
 IF COL_LENGTH('dbo.dl_users','res_name') IS NULL ALTER TABLE dbo.dl_users ADD res_name NVARCHAR(40) NULL;
 IF COL_LENGTH('dbo.dl_users','cur_loc') IS NULL ALTER TABLE dbo.dl_users ADD cur_loc VARCHAR(10) NULL;
 IF COL_LENGTH('dbo.dl_users','model_json') IS NULL ALTER TABLE dbo.dl_users ADD model_json NVARCHAR(MAX) NULL;
+IF COL_LENGTH('dbo.dl_users','wash_json') IS NULL ALTER TABLE dbo.dl_users ADD wash_json NVARCHAR(200) NULL;
+IF COL_LENGTH('dbo.dl_items','wears') IS NULL ALTER TABLE dbo.dl_items ADD wears INT NOT NULL CONSTRAINT df_dl_items_wears DEFAULT 0;
+IF COL_LENGTH('dbo.dl_items','dirty') IS NULL ALTER TABLE dbo.dl_items ADD dirty BIT NOT NULL CONSTRAINT df_dl_items_dirty DEFAULT 0;
 IF OBJECT_ID('dbo.dl_tryons') IS NULL CREATE TABLE dbo.dl_tryons(user_id CHAR(24) NOT NULL, k CHAR(64) NOT NULL, image CHAR(24) NOT NULL, created DATETIME2 NOT NULL, PRIMARY KEY(user_id, k));
 IF OBJECT_ID('dbo.dl_settings') IS NULL CREATE TABLE dbo.dl_settings(k NVARCHAR(50) NOT NULL PRIMARY KEY, v NVARCHAR(MAX) NOT NULL);
 ").ExecuteNonQueryAsync();
