@@ -598,7 +598,7 @@ function segmentModel(img,withLayer){
     if(b0>=0&&y>=b0-1&&y<=b1+1&&L[i]<58&&A[i]>2)belt[i]=1;
     if(FG0[i]&&!shirt[i]&&inBand(i,.38,.93)&&Math.hypot(A[i]-S.pants[1],B[i]-S.pants[2])<9&&Math.abs(L[i]-S.pants[0])<24)pants[i]=1;
     if(withLayer&&!shirt[i]&&!belt[i]&&inBand(i,.16,.62)&&dist(i,S.skin)>12&&L[i]<55)layer[i]=1}
-  for(let i=0;i<N;i++)if(F[i]&&!pants[i]&&FG0[i]&&inBand(i,.86,1.01)&&(L[i]<48||(L[i]<75&&Math.hypot(A[i]-S.shoes[1],B[i]-S.shoes[2])<12)))shoes[i]=1;
+  for(let i=0;i<N;i++)if(F[i]&&!pants[i]&&FG0[i]&&inBand(i,.86,1.01)&&(L[i]<22||(L[i]<75&&Math.hypot(A[i]-S.shoes[1],B[i]-S.shoes[2])<12&&Math.hypot(A[i],B[i])>5)))shoes[i]=1;
   const clean=(M,cl,doFill)=>{let o=keepBig(open(close(M,cl),1),.08);return doFill?fill(o):o};
   const near8=di(shirt,8);for(let i=0;i<N;i++)if(near8[i]&&F[i]&&!shirt[i]&&!pants[i]&&!belt[i]&&inBand(i,.10,.62)&&Math.hypot((L[i]-S.shirt[0])*.15,A[i]-S.shirt[1],B[i]-S.shirt[2])<11&&dist(i,S.skin)>10)shirt[i]=1;
   const pa0=pants;const sh=(()=>{const f=clean(shirt,4,true),near=di(shirt,4),o=new Uint8Array(N);for(let i=0;i<N;i++)o[i]=f[i]&near[i];return o})(),pa=(()=>{const f=clean(pants,3,true);for(let i=0;i<N;i++)if(!FG0[i])f[i]=0;return f})(),so=clean(shoes,2,true),be=clean(belt,1,false),la=withLayer?clean(layer,3,true):new Uint8Array(N);
@@ -715,7 +715,7 @@ function renderStage(miss){
   if(TRY&&TRY.key===current.key+GLASS){st.append(h('div',{class:'tryres'},h('img',{src:srcOf(TRY.image),alt:'إنت لابس طقم النهارده'}),h('div',{class:'row'},h('button',{class:'sm',onclick:()=>{TRY=null;renderStage()}},'اعرض القطع'),h('button',{class:'sm',onclick:()=>tryOn(true)},'اعملها تاني'))));return}
   const v=pickVariant(current);
   if(v){const box=h('div',{class:'tryres'},h('span',{class:'muted'},h('span',{class:'spin'}),' بيلبّسك...'));st.append(box);const myKey=current.key+GLASS;
-    modelAssets(v).then(({img,seg})=>{if(!current||current.key+GLASS!==myKey)return;const cv=renderModel(img,seg,{shirt:sh.color,pants:pa.color,shoes:null,belt:be?.color||null,layer:la?.color||null});
+    modelAssets(v).then(({img,seg})=>{if(!current||current.key+GLASS!==myKey)return;const cv=renderModel(img,seg,{shirt:sh.color,pants:pa.color,shoes:so.color,belt:be?.color||null,layer:la?.color||null});
       cv.style.cssText='max-width:100%;max-height:640px;width:auto;height:auto;border-radius:18px;box-shadow:var(--shadow)';cv.setAttribute('role','img');cv.setAttribute('aria-label','إنت لابس طقم النهارده');
       const strip=h('div',{class:'row',style:'justify-content:center'},...[la,sh,pa,be,so].filter(Boolean).map(x=>h('img',{src:src(x),alt:x.desc||CATS[x.category],title:x.desc||'',style:'width:54px;height:54px;object-fit:contain;border-radius:10px;background:var(--soft)'})));
       box.replaceChildren(...[cv,strip,(GLASS!=='none'&&v!==GLASS&&!current.la)?h('small',{class:'muted'},'مفيش صورة موديل بالنظارة دي، ارفعها من «صوري».'):null].filter(Boolean))}).catch(()=>{box.textContent='ماعرفتش أحمّل صورة الموديل.'});
