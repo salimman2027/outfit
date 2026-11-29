@@ -891,11 +891,11 @@ function renderSwap(){const bar=$('swapBar'),seg=$('swapSeg');if(!current){bar.h
   seg.replaceChildren(...[['shirt','القميص'],['pants','البنطلون'],['shoes','الجزمة']].map(([k,t])=>h('button',{'aria-pressed':SW===k,onclick:()=>{SW=k;renderSwap()}},t)));
   const by=byCat(here(items).filter(i=>!i.dirty)),k=SWK[SW],c=current;
   const sc=x=>{const o={...c,[k]:x};return lookScore(o.sh,o.pa,o.so,o.la)};
-  const cands=[...(by[SW]||[])].sort((a,b)=>sc(b)-sc(a));
+  const og=c.orig?.[k],cands=[...(by[SW]||[])].sort((a,b)=>(b.id===og?.id)-(a.id===og?.id)||sc(b)-sc(a));
   if(cands.length<2){bar.hidden=true;return}
   bar.hidden=false;
   bar.replaceChildren(...cands.map(x=>h('button',{class:'pk lpk','aria-pressed':c[k].id===x.id,title:x.desc||CATS[x.category],onclick:()=>{
-    if(c[k].id===x.id)return;c[k]=x;c.be=beltFor(c,by);c.key=[c.sh,c.pa,c.so,c.la].map(y=>y?.id).join();lastKey=c.key;TRY=null;renderStage()}},h('img',{src:src(x),alt:''}),x.desc||cname(x.color))))}
+    if(c[k].id===x.id)return;c[k]=x;c.be=beltFor(c,by);c.key=[c.sh,c.pa,c.so,c.la].map(y=>y?.id).join();lastKey=c.key;TRY=null;renderStage()}},h('img',{src:src(x),alt:''}),x.id===og?.id?'↩ الأصلي':(x.desc||cname(x.color)))))}
 function suggest(){try{
   const by=byCat(here(items).filter(i=>!i.dirty)),miss=['shirt','pants','shoes'].filter(c=>!by[c]?.length);
   if(miss.length){current=null;renderStage(miss);return}
@@ -917,6 +917,7 @@ function suggest(){try{
   }
   // الحزام على لون الجزمة: بني/جملي ← بني، أسود ← أسود، أبيض ← الأقرب للبنطلون
   best.be=beltFor(best,by);
+  best.orig={sh:best.sh,pa:best.pa,so:best.so};
   lastKey=best.key;current=best;
   const reused=[best.sh,best.pa,best.so,best.la].filter(isRec).length;
   best.why=why+(reused?' (فيه قطعة شبه حاجة لبستها قريب؛ دولابك محتاج تنويع، شوف «ناقصني إيه»)':'');$('why').textContent=best.why;
