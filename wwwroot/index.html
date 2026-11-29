@@ -723,7 +723,7 @@ const parseJSON=t=>{const m=(t||'').match(/\{[\s\S]*\}/);return m?JSON.parse(m[0
 
 /* ---------- realistic templates: one real garment photo per type, recoloured to the piece's colour ---------- */
 const TPL_CATS=['shirt','jacket','pants','shoes','belt'],TPL={};
-const tplImg=cat=>TPL[cat]??=new Promise((ok,no)=>{const i=new Image();i.onload=()=>ok(i);i.onerror=no;i.src='/templates/'+cat+'.png?v=1'});
+const tplImg=cat=>TPL[cat]??=new Promise((ok,no)=>{const i=new Image();i.onload=()=>ok(i);i.onerror=no;i.src='/templates/'+cat+'.png?v=2'});
 const lin=c=>c>.04045?((c+.055)/1.055)**2.4:c/12.92,unlin=c=>c>.0031308?1.055*Math.max(c,0)**(1/2.4)-.055:12.92*c;
 const fL=t=>t>.008856?Math.cbrt(t):7.787*t+16/116,fLi=t=>t>.206893?t**3:(t-16/116)/7.787;
 function rgbLab(r,g,b){r=lin(r/255);g=lin(g/255);b=lin(b/255);const x=fL((r*.4124+g*.3576+b*.1805)/.95047),y=fL(r*.2126+g*.7152+b*.0722),z=fL((r*.0193+g*.1192+b*.9505)/1.08883);return [116*y-16,500*(x-y),200*(y-z)]}
@@ -1088,19 +1088,20 @@ $('savePieces').onclick=async()=>{
 /* ---------- closet ---------- */
 /* قطعة جديدة من غير صورة: نوع + لون ← صورة واقعية من القالب */
 const MK={cat:'shirt',hex:null,named:true},MK_COLORS=['أبيض','أوف وايت','بيج','جملي','بني','بني غامق','أسود','رمادي غامق','رمادي','رمادي فاتح','كحلي','أزرق','أزرق فاتح','سماوي','بترولي','زيتي','أخضر','نبيتي','أحمر','وردي','بنفسجي','بنفسجي فاتح','أصفر','خردلي','برتقالي'];
-const typeName=c=>({shirt:'قميص',jacket:'كنزة',pants:'بنطلون',shoes:'جزمة',belt:'حزام'})[c];
+const MKT={shirt:{cat:'shirt',tpl:'shirt',n:'قميص'},sweater:{cat:'jacket',tpl:'jacket',n:'كنزة'},blazer:{cat:'jacket',tpl:'blazer',n:'جاكت'},vest:{cat:'vest',tpl:'vest',n:'فيست'},pants:{cat:'pants',tpl:'pants',n:'بنطلون'},shoes:{cat:'shoes',tpl:'shoes',n:'جزمة'},belt:{cat:'belt',tpl:'belt',n:'حزام'}};
+const typeName=c=>MKT[c].n;
 function mkRender(){
-  $('mkTypes').replaceChildren(...TPL_CATS.map(c=>h('button',{'aria-pressed':MK.cat===c,onclick:()=>{MK.cat=c;mkRender();mkPreview()}},typeName(c))));
-  $('mkSw').replaceChildren(...MK_COLORS.filter(n=>PAL[n]).map(n=>{const mine=items.filter(x=>x.category===MK.cat&&dE(x.color,PAL[n])<14),own=mine.length>0,where=[...new Set(mine.map(x=>x.loc?placeName(x.loc):''))].filter(Boolean).join(' و ');return h('button',{title:own?n+' (عندك'+(where?' في '+where:'')+')':n,'aria-label':own?n+'، عندك':n,class:own?'own':'','aria-pressed':MK.hex===PAL[n],style:'background:'+PAL[n],onclick:()=>{MK.hex=PAL[n];$('mkColor').value=PAL[n];mkRender();mkPreview()}})}));
+  $('mkTypes').replaceChildren(...Object.keys(MKT).map(c=>h('button',{'aria-pressed':MK.cat===c,onclick:()=>{MK.cat=c;mkRender();mkPreview()}},typeName(c))));
+  $('mkSw').replaceChildren(...MK_COLORS.filter(n=>PAL[n]).map(n=>{const mine=items.filter(x=>x.category===MKT[MK.cat].cat&&dE(x.color,PAL[n])<14),own=mine.length>0,where=[...new Set(mine.map(x=>x.loc?placeName(x.loc):''))].filter(Boolean).join(' و ');return h('button',{title:own?n+' (عندك'+(where?' في '+where:'')+')':n,'aria-label':own?n+'، عندك':n,class:own?'own':'','aria-pressed':MK.hex===PAL[n],style:'background:'+PAL[n],onclick:()=>{MK.hex=PAL[n];$('mkColor').value=PAL[n];mkRender();mkPreview()}})}));
 }
 let mkTick=0;
 async function mkPreview(){
   if(!MK.hex)return;const my=++mkTick,name=`${typeName(MK.cat)} ${cname(MK.hex)}`;
   if(MK.named||!$('mkName').value.trim()){$('mkName').value=name;MK.named=true}
   $('mkLabel').textContent=name;
-  try{const cv=await renderTemplate(MK.cat,MK.hex);if(my!==mkTick)return;const c=$('mkCanvas');c.width=cv.width;c.height=cv.height;c.getContext('2d').drawImage(cv,0,0);c.hidden=false;$('mkPh').hidden=true}
+  try{const cv=await renderTemplate(MKT[MK.cat].tpl,MK.hex);if(my!==mkTick)return;const c=$('mkCanvas');c.width=cv.width;c.height=cv.height;c.getContext('2d').drawImage(cv,0,0);c.hidden=false;$('mkPh').hidden=true}
   catch{$('mkPh').textContent='ماعرفتش أعمل الصورة.'}
-  const twin=items.find(x=>(!x.loc||x.loc===LOC.pick.mk)&&lookalike({category:MK.cat,color:MK.hex,pattern:''},x));
+  const twin=items.find(x=>(!x.loc||x.loc===LOC.pick.mk)&&lookalike({category:MKT[MK.cat].cat,color:MK.hex,pattern:''},x));
   $('mkStatus').textContent=twin?`عندك «${twin.desc||cname(twin.color)}» شبهها جداً.`:'';
 }
 $('mkColor').oninput=e=>{MK.hex=e.target.value;mkRender();mkPreview()};
@@ -1108,8 +1109,8 @@ $('mkName').oninput=()=>{MK.named=false};
 $('mkSave').onclick=async()=>{
   if(!MK.hex){$('mkStatus').textContent='اختار لون الأول.';return}
   const b=$('mkSave');b.disabled=true;$('mkStatus').textContent='بحفظ...';
-  const save=async force=>{const cv=await renderTemplate(MK.cat,MK.hex),image=await upload(await canvasBlob(cv));
-    await putDoc({kind:'item',category:MK.cat,color:MK.hex,pattern:'solid',desc:$('mkName').value.trim().slice(0,60)||`${typeName(MK.cat)} ${cname(MK.hex)}`,image,loc:LOC.pick.mk,force})};
+  const save=async force=>{const cv=await renderTemplate(MKT[MK.cat].tpl,MK.hex),image=await upload(await canvasBlob(cv));
+    await putDoc({kind:'item',category:MKT[MK.cat].cat,color:MK.hex,pattern:'solid',desc:$('mkName').value.trim().slice(0,60)||`${typeName(MK.cat)} ${cname(MK.hex)}`,image,loc:LOC.pick.mk,force})};
   try{try{await save(false)}catch(e){if(e.code!==409)throw e;dupNotice($('mkStatus'),e,async()=>{try{await save(true);$('mkStatus').textContent='اتضافت.'}catch(x){$('mkStatus').textContent=x.message}});b.disabled=false;return}
     $('mkStatus').textContent=`اتضاف «${$('mkName').value.trim()}».`;MK.hex=null;MK.named=true;$('mkName').value='';$('mkCanvas').hidden=true;$('mkPh').hidden=false;$('mkPh').textContent='اختار لون';$('mkLabel').textContent='';mkRender()}
   catch(e){$('mkStatus').textContent=e.message||'ماعرفتش أحفظ، جرّب تاني.'}
