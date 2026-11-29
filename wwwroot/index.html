@@ -245,6 +245,24 @@ nav button[aria-selected=true] .bd{background:var(--bg);color:var(--ink)}
 .actbar{display:grid;gap:8px}
 .acts{display:grid;grid-template-columns:1.4fr 1fr 1fr;gap:8px}.acts button{padding-inline:10px}
 .status:empty{display:none}
+/* تحسينات الشكل */
+.today2{background:var(--soft);border-radius:28px;padding:16px;gap:14px}
+.today2 .stage{background:linear-gradient(160deg,var(--panel) 60%,color-mix(in srgb,var(--soft) 70%,var(--accent) 30%));border-radius:22px;box-shadow:var(--shadow)}
+.wx{background:var(--panel);border-radius:14px;padding:8px 14px;box-shadow:0 1px 4px rgb(0 0 0/.06);font-weight:600}
+.today2 .ctrls{border-radius:20px;border:1.5px solid var(--line)}
+.today2 .ask{border-radius:20px;border:1.5px solid var(--line)}
+.today2 .ask b{font-size:17px}
+.today2 .acts2 .primary{background:var(--ok);border-color:var(--ok)}
+.today2 .acts2 #again{border-color:var(--line)}
+.empty b{font-size:22px;font-weight:800;margin-bottom:4px}
+.empty{padding:32px 16px}
+.today2 .why{font-size:14px;text-align:center;padding:0 8px}
+.harr{border-radius:12px!important}
+.hpos{font-size:13px;padding:3px 12px}
+.lpk{border-radius:14px!important}
+.ctrls .ctrl{padding:4px 0}
+header.band h1{font-size:clamp(22px,5vw,42px)}
+header.band .sub{display:none}
 @media(max-width:760px){
   body{padding-bottom:calc(76px + env(safe-area-inset-bottom))}
   header.band{padding-top:14px}
@@ -674,7 +692,7 @@ async function autoWx(){
   let manual=null;try{manual=localStorage.getItem('dolaby-city-manual')}catch{}
   try{if(manual)await loadWx('city='+encodeURIComponent(manual));else{const c=await geo();await loadWx(`lat=${c.latitude.toFixed(3)}&lon=${c.longitude.toFixed(3)}`,true)}}
   catch{try{let c='';try{c=localStorage.getItem('dolaby-city2')||''}catch{}await loadWx('city='+encodeURIComponent(c||'الرياض'))}catch{$('wxText').textContent=`📍 ${$('city').value} · ${$('temp').value}°`}}
-  if(!current&&items.length)suggest();
+  if(items.length&&!current)suggest();
 }
 $('getWeather').onclick=async()=>{const b=$('getWeather');b.disabled=true;try{await loadWx('city='+encodeURIComponent($('city').value.trim()),true);try{localStorage.setItem('dolaby-city-manual',$('city').value.trim())}catch{}$('wxBox').hidden=true;$('wxEdit').setAttribute('aria-expanded','false');suggest()}catch(e){setStatus(e.message||'مش قادر أجيب الجو.')}b.disabled=false};
 $('useLoc').onclick=async()=>{try{localStorage.removeItem('dolaby-city-manual')}catch{}$('wxBox').hidden=true;$('wxText').textContent='📍 بحدد مكانك...';try{const c=await geo();await loadWx(`lat=${c.latitude.toFixed(3)}&lon=${c.longitude.toFixed(3)}`,true);suggest()}catch{setStatus('مش قادر أعرف مكانك؛ اسمح للموقع بالـ Location أو اكتب المدينة.')}};
@@ -862,7 +880,7 @@ function renderLayerBar(){const bar=$('layerBar');if(!current){bar.hidden=true;r
   const pick=x=>{current.la=x;current.key=[current.sh,current.pa,current.so,x].map(y=>y?.id).join();lastKey=current.key;TRY=null;renderStage()};
   if(LP==='none'||!c.la&&LP==='auto'){bar.hidden=true;return}
   bar.hidden=false;bar.replaceChildren(...cands.map(({x})=>h('button',{class:'pk lpk','aria-pressed':c.la?.id===x.id,title:x.desc||CATS[x.category],onclick:()=>pick(x)},h('img',{src:src(x),alt:''}),x.desc||cname(x.color))))}
-function suggest(){
+function suggest(){try{
   const by=byCat(here(items).filter(i=>!i.dirty)),miss=['shirt','pants','shoes'].filter(c=>!by[c]?.length);
   if(miss.length){current=null;renderStage(miss);return}
   const t=parseFloat($('temp').value);let layer=null,why;
@@ -889,7 +907,7 @@ function suggest(){
   const reused=[best.sh,best.pa,best.so,best.la].filter(isRec).length;
   best.why=why+(reused?' (فيه قطعة شبه حاجة لبستها قريب؛ دولابك محتاج تنويع، شوف «ناقصني إيه»)':'');$('why').textContent=best.why;
   HIST=HIST.slice(0,HI+1);HIST.push(best);if(HIST.length>30)HIST.shift();HI=HIST.length-1;TRY=null;renderStage();
-}
+}catch(e){console.error('suggest error',e);const st=$('stage');st.replaceChildren(h('div',{class:'empty'},h('b',{},'في مشكلة'),e?.message||'حصل خطأ غير متوقع.',h('button',{class:'primary',style:'margin-top:12px',onclick:()=>suggest()},'جرّب تاني')));$('tryBar').hidden=$('askBar').hidden=true}}
 /* السابق / التالي بين الاقتراحات */
 let HIST=[],HI=-1;
 function goHist(d){const n=HI+d;if(n<0)return;if(n>=HIST.length){suggest();return}HI=n;current=HIST[HI];lastKey=current.key;TRY=null;$('why').textContent=current.why||'';renderStage()}
@@ -917,6 +935,11 @@ async function tryOn(fresh){
   b.disabled=false;
 }
 $('tryBtn').onclick=()=>tryOn(false);
+function showFigLook(st,swap,histBar,la,sh,pa,be,so){
+  const look=h('div',{class:'look'});
+  look.append(la?h('div',{class:'pair'},fig(la,CATS[la.category]),fig(sh,'قميص تحته')):fig(sh,CATS.shirt),fig(pa,CATS.pants),be?fig(be,CATS.belt):null,fig(so,CATS.shoes));
+  swap();st.append(histBar());st.append(look);
+}
 function renderStage(miss){
   $('tryBar').hidden=$('askBar').hidden=!current||!!miss;
   const st=$('stage'),freeH=()=>{},swap=(...n)=>st.replaceChildren(...n);$('again').disabled=$('wear').disabled=!current;
@@ -926,15 +949,14 @@ function renderStage(miss){
   renderTry();
   if(TRY&&TRY.key===current.key+GLASS){swap(h('div',{class:'tryres'},h('img',{src:srcOf(TRY.image),alt:'إنت لابس طقم النهارده'}),h('div',{class:'row'},h('button',{class:'sm',onclick:()=>{TRY=null;renderStage()}},'اعرض القطع'),h('button',{class:'sm',onclick:()=>tryOn(true)},'اعملها تاني'))));return}
   const v=pickVariant(current);
-  if(!v)setTimeout(freeH,300);
   if(v){const keepShoes=v.shoe&&dE(v.shoe,so.color)<35;const box=h('div',{class:'tryres'},h('span',{class:'muted'},h('span',{class:'spin'}),' بيلبّسك...'));if(!st.querySelector('.mdlbox'))swap(box);const myKey=current.key+GLASS;
     modelAssets(v).then(({img,seg})=>{if(!current||current.key+GLASS!==myKey)return;const cv=renderModel(img,seg,{shirt:sh.color,pants:pa.color,shoes:keepShoes?null:so.color,belt:be?.color||null,layer:la?.color||null});
       cv.setAttribute('role','img');cv.setAttribute('aria-label','إنت لابس طقم النهارده');
       const strip=h('div',{class:'row',style:'justify-content:center'},...[la,sh,pa,be,so].filter(Boolean).map(x=>h('img',{src:src(x),alt:x.desc||CATS[x.category],title:x.desc||'',style:'width:54px;height:54px;object-fit:contain;border-radius:10px;background:var(--soft)'})));
-      box.replaceChildren(...[h('div',{class:'mdlbox'},cv,glassOv(current,v.glasses),HIST.length>1?h('span',{class:'hpos'},`${HI+1} / ${HIST.length}`):null),histBar(strip),null].filter(Boolean));swap(box)}).catch(()=>{box.textContent='ماعرفتش أحمّل صورة الموديل.';swap(box)});
+      box.replaceChildren(...[h('div',{class:'mdlbox'},cv,glassOv(current,v.glasses),HIST.length>1?h('span',{class:'hpos'},`${HI+1} / ${HIST.length}`):null),histBar(strip),null].filter(Boolean));swap(box)}).catch(e=>{console.error('modelAssets error',e);showFigLook(st,swap,histBar,la,sh,pa,be,so)});
     return}
-  swap();st.append(histBar());look.append(la?h('div',{class:'pair'},fig(la,CATS[la.category]),fig(sh,'قميص تحته')):fig(sh,CATS.shirt),fig(pa,CATS.pants),be?fig(be,CATS.belt):null,fig(so,CATS.shoes));st.append(look);
-}
+  showFigLook(st,swap,histBar,la,sh,pa,be,so);
+}  /* end renderStage */
 $('suggest').onclick=suggest;$('again').onclick=suggest;
 $('wear').onclick=async()=>{if(!current)return;worn[today()]=[current.sh,current.pa,current.so,current.la,current.be].filter(Boolean).map(x=>x.id);$('wear').disabled=true;
   try{const r=await putWorn(),went=(r.toLaundry||[]).map(id=>items.find(i=>i.id===id)).filter(Boolean);
