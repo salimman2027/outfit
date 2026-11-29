@@ -383,6 +383,8 @@ header.band .sub{display:none}
         <span id="glassSeg" hidden></span>
         <div class="ctrl"><span>فوق القميص</span><span class="seg" id="layerSeg"></span></div>
         <div class="tryon" id="layerBar" hidden></div>
+        <div class="ctrl"><span>غيّر قطعة</span><span class="seg" id="swapSeg"></span></div>
+        <div class="tryon" id="swapBar" hidden></div>
         <div class="ctrl"><button class="sm" id="tryBtn">صورة بالـAI</button><span class="muted" id="tryStatus" aria-live="polite"></span></div>
       </div>
       <p class="why" id="why"></p>
@@ -880,6 +882,20 @@ function renderLayerBar(){const bar=$('layerBar');if(!current){bar.hidden=true;r
   const pick=x=>{current.la=x;current.key=[current.sh,current.pa,current.so,x].map(y=>y?.id).join();lastKey=current.key;TRY=null;renderStage()};
   if(LP==='none'||!c.la&&LP==='auto'){bar.hidden=true;return}
   bar.hidden=false;bar.replaceChildren(...cands.map(({x})=>h('button',{class:'pk lpk','aria-pressed':c.la?.id===x.id,title:x.desc||CATS[x.category],onclick:()=>pick(x)},h('img',{src:src(x),alt:''}),x.desc||cname(x.color))))}
+function beltFor(o,by){if(!by.belt?.length)return null;const so=o.so,light=hsv(so.color)[2]>.85&&hsv(so.color)[1]<.15;
+  let be=[...by.belt].sort((a,b)=>dE(a.color,light?o.pa.color:so.color)-dE(b.color,light?o.pa.color:so.color))[0];
+  if(light&&hsv(o.pa.color)[2]>.6)be=[...by.belt].sort((a,b)=>dE(b.color,'#151515')-dE(a.color,'#151515'))[0];return be}
+/* تغيير قميص/بنطلون/جزمة في الطقم المقترح */
+let SW='shirt';const SWK={shirt:'sh',pants:'pa',shoes:'so'};
+function renderSwap(){const bar=$('swapBar'),seg=$('swapSeg');if(!current){bar.hidden=true;return}
+  seg.replaceChildren(...[['shirt','القميص'],['pants','البنطلون'],['shoes','الجزمة']].map(([k,t])=>h('button',{'aria-pressed':SW===k,onclick:()=>{SW=k;renderSwap()}},t)));
+  const by=byCat(here(items).filter(i=>!i.dirty)),k=SWK[SW],c=current;
+  const sc=x=>{const o={...c,[k]:x};return lookScore(o.sh,o.pa,o.so,o.la)};
+  const cands=[...(by[SW]||[])].sort((a,b)=>sc(b)-sc(a));
+  if(cands.length<2){bar.hidden=true;return}
+  bar.hidden=false;
+  bar.replaceChildren(...cands.map(x=>h('button',{class:'pk lpk','aria-pressed':c[k].id===x.id,title:x.desc||CATS[x.category],onclick:()=>{
+    if(c[k].id===x.id)return;c[k]=x;c.be=beltFor(c,by);c.key=[c.sh,c.pa,c.so,c.la].map(y=>y?.id).join();lastKey=c.key;TRY=null;renderStage()}},h('img',{src:src(x),alt:''}),x.desc||cname(x.color))))}
 function suggest(){try{
   const by=byCat(here(items).filter(i=>!i.dirty)),miss=['shirt','pants','shoes'].filter(c=>!by[c]?.length);
   if(miss.length){current=null;renderStage(miss);return}
@@ -900,9 +916,7 @@ function suggest(){try{
     s+=Math.random()*.8;if(!best||s>best.s)best={s,sh,pa,so,la,key};
   }
   // الحزام على لون الجزمة: بني/جملي ← بني، أسود ← أسود، أبيض ← الأقرب للبنطلون
-  if(by.belt?.length){const so=best.so,light=hsv(so.color)[2]>.85&&hsv(so.color)[1]<.15;
-    best.be=[...by.belt].sort((a,b)=>dE(a.color,light?best.pa.color:so.color)-dE(b.color,light?best.pa.color:so.color))[0];
-    if(light&&hsv(best.pa.color)[2]>.6)best.be=[...by.belt].sort((a,b)=>dE(b.color,'#151515')-dE(a.color,'#151515'))[0]}
+  best.be=beltFor(best,by);
   lastKey=best.key;current=best;
   const reused=[best.sh,best.pa,best.so,best.la].filter(isRec).length;
   best.why=why+(reused?' (فيه قطعة شبه حاجة لبستها قريب؛ دولابك محتاج تنويع، شوف «ناقصني إيه»)':'');$('why').textContent=best.why;
@@ -922,7 +936,7 @@ const GLASSES=[['none','من غير نظارة'],['eye','نظارة نظر'],['s
 const GICON={none:'<svg viewBox="0 0 40 24" width="30" height="18" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="11" cy="13" r="7"/><circle cx="29" cy="13" r="7"/><path d="M18 12h4M3 3l34 19"/></svg>',eye:'<svg viewBox="0 0 40 24" width="30" height="18" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="11" cy="13" r="7"/><circle cx="29" cy="13" r="7"/><path d="M18 12h4M4 11L1 6M36 11l3-5"/></svg>',sun:'<svg viewBox="0 0 40 24" width="30" height="18" stroke="currentColor" stroke-width="2.2"><path d="M3 8h14l-1 7a5 5 0 0 1-5 4H9a5 5 0 0 1-5-4zM23 8h14l-1 7a5 5 0 0 1-5 4h-2a5 5 0 0 1-5-4z" fill="currentColor"/><path d="M17 10h6" fill="none"/></svg>'};
 function glassOv(o,shown){const av=glassAvail(o);return h('div',{class:'glassov',role:'group','aria-label':'النظارة'},...GLASSES.map(([k,t])=>h('button',{class:'gbtn','aria-pressed':(shown??GLASS)===k,title:av.has(k)?t:t+' (مش متاحة مع الطبقة دي)','aria-label':t,disabled:!av.has(k),innerHTML:GICON[k],onclick:()=>{GLASS=k;renderStage()}})))}
 function renderTry(){
-  $('tryBar').hidden=!current;$('askBar').hidden=!current;renderLayerBar();renderLayerSeg();
+  $('tryBar').hidden=!current;$('askBar').hidden=!current;renderLayerBar();renderLayerSeg();renderSwap();
   $('glassSeg').replaceChildren(...GLASSES.map(([k,t])=>h('button',{'aria-pressed':GLASS===k,onclick:()=>{GLASS=k;renderStage()}},t)));
 }
 async function tryOn(fresh){
